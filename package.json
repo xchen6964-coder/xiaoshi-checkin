@@ -1,9 +1,9 @@
 {
   "name": "xiaoshi-checkin",
   "private": true,
-  "description": "仅供本地测试：站点本身没有构建步骤，vendor/ 里的文件是直接发布的。npm i 后可跑 node sql/verify*.mjs 与无头 Chrome 的 tests/adapter-test.html",
+  "description": "仅供本地测试：站点本身没有构建步骤。npm i 后可跑旧版与校园版 SQL 验证，以及 tests/adapter-test.html 和 tests/campus-auth-adapter-test.html",
   "scripts": {
-    "test:sql": "node sql/verify.mjs && node sql/verify-rls.mjs && node sql/verify-fn.mjs"
+    "test:sql": "node sql/verify.mjs && node sql/verify-rls.mjs && node sql/verify-fn.mjs && node sql/verify-campus.mjs"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.16",

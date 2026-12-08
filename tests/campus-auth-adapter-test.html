@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Campus Auth Adapter Test</title>
+</head>
+<body>
+  <pre id="out">running…</pre>
+  <script>
+    const calls = [];
+    const session = { access_token: 'test-access-token', user: { id: 'test-user' } };
+    const user = { id: 'test-user', email: 'student@example.test' };
+    const authError = { message: 'invalid recovery code' };
+    const storageCalls = [];
+
+    window.supabase = {
+      createClient() {
+        return {
+          auth: {
+            async getSession() {
+              calls.push(['getSession']);
+              return { data: { session }, error: null };
+            },
+            async signUp(payload) {
+              calls.push(['signUp', payload]);
+              return { data: { session }, error: null };
+            },
+            async signInWithPassword(payload) {
+              calls.push(['signInWithPassword', payload]);
+              return { data: { session }, error: null };
+            },
+            async signOut() {
+              calls.push(['signOut']);
+              return { error: null };
+            },
+            async resetPasswordForEmail(email) {
+              calls.push(['resetPasswordForEmail', email]);
+              return { data: { sent: true }, error: null };
+            },
+            async verifyOtp(payload) {
+              calls.push(['verifyOtp', payload]);
+              return payload.token === '000000'
+                ? { data: null, error: authError }
+                : { data: { session, user }, error: null };
+            },
+            async updateUser(payload) {
+              calls.push(['updateUser', payload]);
+              return payload.password === 'weak'
+                ? { data: null, error: authError }
+                : { data: { user }, error: null };
+            }
+          },
+          from() { throw new Error('database should not be called in this test'); },
+          rpc() { throw new Error('RPC should not be called in this test'); },
+          storage: {
+            from(bucket) {
+              return {
+                async upload(path, blob, options) {
+                  storageCalls.push(['upload', bucket, path, options]);
+                  return { data: { path }, error: null };
+                },
+                async download(path) {
+                  storageCalls.push(['download', bucket, path]);
+                  return { data: new Blob(['photo']), error: null };
+                },
+                async remove(paths) {
+                  storageCalls.push(['remove', bucket, paths]);
+                  return { data: paths, error: null };
+                },
+                async createSignedUrls(paths, ttl) {
+                  storageCalls.push(['createSignedUrls', bucket, paths, ttl]);
+                  return { data: paths.map((path) => ({ path, signedUrl: 'https://project.supabase.co/storage/v1/object/sign/' + bucket + '/' + path })), error: null };
+                }
+              };
+            }
+          }
+        };
+      }
+    };
+  </script>
+  <script src="../vendor/cloud-adapter.js"></script>
+  <script>
+    (async function () {
+      const lines = [];
+      function ok(label, condition) {
+        lines.push((condition ? 'PASS ' : 'FAIL ') + label);
+      }
+      const cloud = window.SupabaseAdapter.createClient({ url: 'https://app.example.test/sb', key: 'test-key' });
+
+      const signedIn = await cloud.auth.signInWithPassword({ email: 'a@example.test', password: '123456' });
+      ok('legacy password sign-in still returns session', signedIn.data === session && !signedIn.error);
+      const signedUp = await cloud.auth.signUp({ email: 'b@example.test', password: '123456' });
+      ok('legacy sign-up still returns session', signedUp.data === session && !signedUp.error);
+      const current = await cloud.auth.getSession();
+      ok('legacy getSession still returns session', current.data === session && !current.error);
+      const reset = await cloud.auth.resetPasswordForEmail('c@example.test');
+      ok('legacy recovery email request still passes through', reset.data.sent && !reset.error);
+      const signedOut = await cloud.auth.signOut();
+      ok('legacy sign-out still passes through', !signedOut.error);
+
+      const verified = await cloud.auth.verifyOtp({ email: 'student@example.test', token: '123456' });
+      const verifyCall = calls.find((call) => call[0] === 'verifyOtp');
+      ok('recovery OTP always uses type=recovery', verifyCall[1].type === 'recovery');
+      ok('recovery OTP forwards email and token', verifyCall[1].email === 'student@example.test' && verifyCall[1].token === '123456');
+      ok('successful recovery OTP returns session and user', verified.data === session && verified.user === user && !verified.error);
+
+      const invalidOtp = await cloud.auth.verifyOtp({ email: 'student@example.test', token: '000000' });
+      ok('recovery OTP errors are returned unchanged', invalidOtp.error === authError && invalidOtp.data === null);
+
+      const updated = await cloud.auth.updateUser({ password: 'new-strong-password' });
+      const updateCall = calls.find((call) => call[0] === 'updateUser');
+      ok('password update forwards the requested payload', updateCall[1].password === 'new-strong-password');
+      ok('successful password update returns user', updated.data === user && !updated.error);
+
+      const updateError = await cloud.auth.updateUser({ password: 'weak' });
+      ok('password update errors are returned unchanged', updateError.error === authError && updateError.data === null);
+
+      const uploaded = await cloud.storage.uploadTo('campus-checkins', 'campus/team/user/checkin/photo.jpg', new Blob(['x']), { contentType: 'image/jpeg' });
+      const uploadCall = storageCalls.find((call) => call[0] === 'upload');
+      ok('campus photo upload uses the private campus bucket', uploadCall[1] === 'campus-checkins' && uploadCall[2].startsWith('campus/') && uploadCall[3].contentType === 'image/jpeg' && uploadCall[3].upsert === false && uploaded.data.path === uploadCall[2]);
+      const signed = await cloud.storage.createSignedUrlsFrom('campus-checkins', ['campus/team/user/checkin/photo.jpg'], 900);
+      ok('campus signed photo URLs are rewritten through the same-origin proxy', storageCalls.some((call) => call[0] === 'createSignedUrls' && call[1] === 'campus-checkins') && signed.data[0].signedUrl === 'https://app.example.test/sb/storage/v1/object/sign/campus-checkins/campus/team/user/checkin/photo.jpg');
+      const downloaded = await cloud.storage.downloadFrom('campus-checkins', 'campus/team/user/checkin/photo.jpg');
+      const removed = await cloud.storage.removeFrom('campus-checkins', ['campus/team/user/checkin/photo.jpg']);
+      ok('campus storage download and remove stay in the private bucket', downloaded instanceof Blob && removed.data.length === 1 && storageCalls.filter((call) => call[1] === 'campus-checkins').length === 4);
+
+      const failures = lines.filter((line) => line.startsWith('FAIL')).length;
+      document.getElementById('out').textContent = lines.join('\n') + '\n\nTotal ' + lines.length + ' checks, ' + failures + ' failures';
+      document.title = 'Campus Auth Adapter Test · fail=' + failures;
+    })().catch((error) => {
+      document.getElementById('out').textContent = 'FAIL test runner: ' + (error.stack || error.message || error);
+      document.title = 'Campus Auth Adapter Test · runner failed';
+    });
+  </script>
+</body>
+</html>

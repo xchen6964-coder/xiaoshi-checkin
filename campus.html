@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#F1F4F9">
+  <title>小事打卡 · 校园团队版</title>
+  <link rel="stylesheet" href="campus.css?v=2">
+</head>
+<body>
+  <main id="campus-app" class="campus-app" aria-live="polite">
+    <section class="loading-state"><span class="spinner"></span><p>正在连接校园团队…</p></section>
+  </main>
+  <div id="campus-toast" class="toast" role="status" hidden></div>
+  <script defer src="vendor/supabase.js?v=1"></script>
+  <script defer src="vendor/cloud-adapter.js?v=4"></script>
+  <script defer src="config.js?v=9"></script>
+  <script defer src="campus.js?v=2"></script>
+</body>
+</html>

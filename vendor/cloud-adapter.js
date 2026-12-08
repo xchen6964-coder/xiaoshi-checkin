@@ -9,6 +9,7 @@
  *   database.rpc(name, params)                                    -> { data, error }
  *   storage.sharedPath(uid, p) / upload / download / remove / createSignedUrls
  *   auth.signInWithPassword / signUp / getSession / signOut / resetPasswordForEmail
+ *   auth.verifyOtp (recovery only) / updateUser
  *
  * 注意：createSignedUrls 返回的 data 是 [{ path, signedUrl, error }]，与原来一致。
  */
@@ -127,32 +128,46 @@
       return String(uid) + '/' + String(p).replace(/^\/+/, '');
     }
 
+    async function uploadTo(bucket, path, blob, o) {
+      const opt = o || {};
+      const { data, error } = await sb.storage.from(bucket).upload(path, blob, {
+        contentType: opt.contentType || 'application/octet-stream',
+        cacheControl: opt.cacheControl || '3600',
+        upsert: opt.upsert === true
+      });
+      return { data, error: error || null };
+    }
+
+    async function downloadFrom(bucket, path) {
+      const { data, error } = await sb.storage.from(bucket).download(path);
+      if (error) throw error;
+      return data;
+    }
+
+    async function removeFrom(bucket, paths) {
+      const { data, error } = await sb.storage.from(bucket).remove(paths);
+      return { data, error: error || null };
+    }
+
+    async function createSignedUrlsFrom(bucket, paths, ttl) {
+      if (!paths || !paths.length) return { data: [], error: null };
+      const { data, error } = await sb.storage.from(bucket).createSignedUrls(paths, ttl || 3600);
+      return {
+        data: (data || []).map((x) => Object.assign({}, x, { signedUrl: rewrite(x.signedUrl) })),
+        error: error || null
+      };
+    }
+
     const storage = {
       sharedPath,
-      async upload(path, blob, o) {
-        const opt = o || {};
-        const { data, error } = await sb.storage.from(BUCKET).upload(path, blob, {
-          contentType: opt.contentType || 'application/octet-stream',
-          cacheControl: opt.cacheControl || '3600',
-          upsert: true
-        });
-        return { data, error: error || null };
-      },
-      async download(path) {
-        const { data, error } = await sb.storage.from(BUCKET).download(path);
-        if (error) throw error;
-        return data;
-      },
-      async remove(paths) {
-        const { data, error } = await sb.storage.from(BUCKET).remove(paths);
-        return { data, error: error || null };
-      },
-      async createSignedUrls(paths, ttl) {
-        if (!paths || !paths.length) return { data: [], error: null };
-        const { data, error } = await sb.storage.from(BUCKET).createSignedUrls(paths, ttl || 3600);
-        // 走同源反代时，Supabase 回的仍是它自己的绝对地址，手机上加载会失败，这里改回本站。
-        return { data: (data || []).map((x) => Object.assign({}, x, { signedUrl: rewrite(x.signedUrl) })), error: error || null };
-      }
+      uploadTo,
+      downloadFrom,
+      removeFrom,
+      createSignedUrlsFrom,
+      async upload(path, blob, o) { return uploadTo(BUCKET, path, blob, Object.assign({ upsert: true }, o || {})); },
+      async download(path) { return downloadFrom(BUCKET, path); },
+      async remove(paths) { return removeFrom(BUCKET, paths); },
+      async createSignedUrls(paths, ttl) { return createSignedUrlsFrom(BUCKET, paths, ttl); }
     };
 
     /* ---------------- auth ---------------- */
@@ -176,6 +191,22 @@
       async resetPasswordForEmail(email) {
         const { data, error } = await sb.auth.resetPasswordForEmail(email);
         return { data, error: error || null };
+      },
+      async verifyOtp(p) {
+        const { data, error } = await sb.auth.verifyOtp({
+          email: p.email,
+          token: p.token,
+          type: 'recovery'
+        });
+        return {
+          data: data ? data.session : null,
+          user: data ? data.user : null,
+          error: error || null
+        };
+      },
+      async updateUser(p) {
+        const { data, error } = await sb.auth.updateUser(p || {});
+        return { data: data ? data.user : null, error: error || null };
       }
     };
 

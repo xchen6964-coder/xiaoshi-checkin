@@ -1,0 +1,3933 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>小事打卡-原型</title>
+<!-- ============================================================
+     ui-editor 空壳模板 shell.html
+     新原型一律从这里复制，不要手写工具条。
+     工具条 11 键 + ui-editor-kernel 已全部接好，
+     屏内容只写在 @screens:begin / @screens:end 之间。
+     内核升级后用 check_shell.py --rebuild 重灌，别手改内核块。
+     ============================================================ -->
+<style id="ue-kernel-css">
+/* @kernel-css:begin */
+/* ui-editor-kernel.css —— 配套 ui-editor-kernel.js
+   生成原型时把本文件全文内联进 style 标签，不要改写类名（.ue- 前缀，和原型零冲突）。 */
+
+/* ---------- 拖动：参考线 / 坐标 / 闪烁 ---------- */
+.ue-guide{position:fixed;z-index:9600;pointer-events:none;background:#DB2777;display:none}
+.ue-guide-v{width:1px;top:0;bottom:0}
+.ue-guide-h{height:1px;left:0;right:0}
+.ue-coord{position:fixed;z-index:9601;pointer-events:none;display:none;
+  background:#111827;color:#fff;font:600 10px/1 ui-monospace,Consolas,monospace;
+  padding:4px 7px;border-radius:4px;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.22)}
+.ue-flash{animation:ueFlash .9s ease-out 2}
+@keyframes ueFlash{0%{box-shadow:0 0 0 3px rgba(22,163,74,.55)}100%{box-shadow:0 0 0 3px rgba(22,163,74,0)}}
+
+body.ue-dragging{cursor:grabbing!important;user-select:none}
+body.ue-dragging *{cursor:inherit!important;user-select:none!important}
+body.ue-drag-on .card,body.ue-drag-on .d-card,body.ue-drag-on [data-act],body.ue-drag-on img,body.ue-drag-on svg,body.ue-drag-on h1,body.ue-drag-on h2,body.ue-drag-on h3,body.ue-drag-on p,body.ue-drag-on .ue-comp{
+  cursor:grab;
+}
+body.ue-drag-on .card:hover,body.ue-drag-on .ue-comp:hover{outline:1.5px dashed #f59e0b;outline-offset:2px}
+.ue-tip{position:fixed;left:50%;transform:translateX(-50%);bottom:26px;z-index:9700;
+  background:#111827;color:#fff;font-size:12px;padding:8px 14px;border-radius:8px;display:none;
+  box-shadow:0 6px 20px rgba(0,0,0,.25);max-width:70vw;text-align:center}
+.ue-tip.on{display:block}
+
+/* ---------- 选中态 ---------- */
+.ue-target{outline:2px solid #2563EB!important;outline-offset:2px;box-shadow:0 0 0 3px rgba(37,99,235,.14)!important}
+.ue-area{position:absolute;border:1.5px dashed #2563EB;border-radius:8px;pointer-events:none;z-index:9300}
+.ue-selected{outline:2.5px solid #16A34A!important;outline-offset:2px;
+  box-shadow:0 0 0 4px rgba(22,163,74,.20)!important}
+
+/* ---------- 组件 ---------- */
+.ue-comp{position:absolute;z-index:8800;min-width:4px;min-height:3px;box-sizing:border-box}
+.ue-comp-rect{background:#16A34A;border-radius:4px}
+.ue-comp-circle{background:#2563EB;border-radius:50%}
+.ue-comp-rrect{background:#DBEAFE;border:2px solid #2563EB;border-radius:12px}
+.ue-comp-line{background:#111827;height:3px!important}
+.ue-comp-logo{display:flex;align-items:center;justify-content:center;color:#fff;background:#111827;
+  border-radius:50%;font:800 15px/1 -apple-system,"PingFang SC",sans-serif}
+.ue-comp-img{background-size:contain;background-repeat:no-repeat;background-position:center}
+
+/* 缩放手柄：只在选中时出现 */
+.ue-handles{position:absolute;inset:0;pointer-events:none}
+.ue-handle{position:absolute;width:9px;height:9px;background:#fff;border:1.5px solid #16A34A;
+  border-radius:2px;pointer-events:auto;box-sizing:border-box}
+.ue-handle[data-h="nw"]{left:-5px;top:-5px;cursor:nwse-resize}
+.ue-handle[data-h="n"] {left:50%;top:-5px;margin-left:-4.5px;cursor:ns-resize}
+.ue-handle[data-h="ne"]{right:-5px;top:-5px;cursor:nesw-resize}
+.ue-handle[data-h="w"] {left:-5px;top:50%;margin-top:-4.5px;cursor:ew-resize}
+.ue-handle[data-h="e"] {right:-5px;top:50%;margin-top:-4.5px;cursor:ew-resize}
+.ue-handle[data-h="sw"]{left:-5px;bottom:-5px;cursor:nesw-resize}
+.ue-handle[data-h="s"] {left:50%;bottom:-5px;margin-left:-4.5px;cursor:ns-resize}
+.ue-handle[data-h="se"]{right:-5px;bottom:-5px;cursor:nwse-resize}
+
+/* ---------- 分区 ---------- */
+.ue-split{position:absolute;z-index:8700;background:transparent}
+.ue-split-h{left:0;right:0;height:14px;margin-top:-7px;cursor:ns-resize}
+.ue-split-h::after{content:"";position:absolute;left:0;right:0;top:6px;border-top:2px var(--lst,dashed) var(--lc,#16A34A)}
+.ue-split-v{top:0;bottom:0;width:14px;margin-left:-7px;cursor:ew-resize}
+.ue-split-v::after{content:"";position:absolute;top:0;bottom:0;left:6px;border-left:2px var(--lst,dashed) var(--lc,#16A34A)}
+.ue-zone{position:absolute;z-index:8600;background:transparent}
+.ue-zone:hover{background:rgba(37,99,235,.05)}
+
+/* ---------- 组件面板 ---------- */
+#ue-panel{position:fixed;top:0;right:0;bottom:0;width:288px;z-index:9800;background:#fff;
+  border-left:1px solid #E3E6EB;box-shadow:-8px 0 24px rgba(16,24,40,.10);
+  display:flex;flex-direction:column;transform:translateX(100%);transition:transform .18s ease;
+  font:13px/1.5 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:#111827}
+#ue-panel.on{transform:none}
+/* 面板弹出时只让内容区让位，工具条宽度一点不动 */
+body.ue-panel-on .stage,
+body.ue-panel-on #stage,
+body.ue-panel-on .ue-stage{padding-right:288px;transition:padding-right .18s ease}
+#ue-panel header{display:flex;align-items:center;justify-content:space-between;
+  padding:12px 14px;border-bottom:1px solid #EEF0F4;font-weight:800;font-size:13.5px;flex:0 0 auto}
+#ue-panel header .ue-x{cursor:pointer;color:#9CA3AF;font-size:15px;line-height:1;padding:2px 4px}
+#ue-panel header .ue-x:hover{color:#111827}
+.ue-pbody{overflow:auto;flex:1;padding-bottom:14px}
+.ue-sec{padding:12px 14px;border-bottom:1px solid #F4F6F9}
+.ue-sec:last-child{border-bottom:0}
+.ue-sec h4{margin:0 0 9px;font-size:11px;font-weight:800;color:#6B7280;letter-spacing:.5px;display:flex;gap:6px;align-items:center}
+.ue-sec h4 i{font-style:normal;background:#EFF4FF;color:#1D4ED8;border-radius:4px;padding:1px 5px;font-size:9px}
+.ue-sw{display:flex;flex-wrap:wrap;gap:6px}
+.ue-sw button{width:26px;height:26px;border-radius:6px;border:1px solid rgba(0,0,0,.08);cursor:pointer;padding:0}
+.ue-sw button:hover{outline:2px solid #111827;outline-offset:2px}
+.ue-sw button.ue-custom{background:#fff;border:1px dashed #C7CDD6;color:#9CA3AF;font-size:13px;line-height:1}
+.ue-grid{display:flex;gap:7px;flex-wrap:wrap}
+.ue-item{width:56px;height:46px;border:1px solid #DDE1E7;border-radius:8px;background:#FCFCFD;cursor:pointer;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:9px;color:#6B7280}
+.ue-item:hover{border-color:#2563EB;background:#F5F8FF;color:#1D4ED8}
+.ue-item b{display:block}
+.ue-i-rect{width:20px;height:13px;background:#9AA3AF;border-radius:2px}
+.ue-i-circle{width:16px;height:16px;background:#9AA3AF;border-radius:50%}
+.ue-i-rrect{width:20px;height:13px;border:2px solid #9AA3AF;border-radius:5px}
+.ue-i-line{width:20px;height:2px;background:#9AA3AF}
+.ue-i-logo{width:18px;height:18px;border-radius:50%;background:#111827}
+.ue-i-h{width:22px;height:2px;background:#16A34A;border-top:0}
+.ue-i-v{width:2px;height:16px;background:#16A34A}
+.ue-hint{margin:9px 14px 0;font-size:10.5px;line-height:1.6;color:#6B7280;background:#F7F8FA;
+  border-left:2px solid #C7CDD6;padding:7px 9px;border-radius:0 6px 6px 0}
+.ue-hint b{color:#111827}
+.ue-panel-tip{margin:0 14px 12px;font-size:10.5px;line-height:1.6;color:#B45309;background:#FFFBEB;
+  border-left:2px solid #F59E0B;padding:7px 9px;border-radius:0 6px 6px 0}
+
+/* 拖动组件时给个抓取感 */
+.ue-comp{cursor:grab}
+body.ue-panel-on #ue-panel.on ~ *{}
+
+/* ---------- 区域高亮（点哪选哪） ---------- */
+.ue-region{position:absolute;pointer-events:none;z-index:9350;border:2px dashed #DB2777;
+  border-radius:6px;background:rgba(219,39,119,.06)}
+.ue-region-ring{background:none;border-radius:50%}
+.ue-region-ring i{position:absolute;border:2px dashed #DB2777;border-radius:50%}
+.ue-region-circle{border-radius:50%}
+body.ue-marquee-on{cursor:crosshair!important}
+body.ue-marquee-on *{cursor:crosshair!important}
+
+/* ---------- 面板：分区控件 ---------- */
+.ue-mini{font-size:9.5px;font-weight:800;color:#9CA3AF;letter-spacing:.5px;margin:9px 0 5px}
+.ue-mini:first-of-type{margin-top:0}
+.ue-item.ue-sm{width:calc(33.333% - 5px);height:42px;font-size:8.5px;gap:2px}
+.ue-item.ue-sm.on{border-color:#16A34A;background:#F0FDF4;color:#15803D;font-weight:700}
+.ue-sw-line button{width:24px;height:24px;border-radius:50%}
+.ue-i-h2{width:22px;height:16px;border:1px solid #C7CDD6;border-radius:2px;
+  background:linear-gradient(#16A34A,#16A34A) center/100% 1.5px no-repeat}
+.ue-i-h3{width:22px;height:16px;border:1px solid #C7CDD6;border-radius:2px;
+  background:linear-gradient(#16A34A,#16A34A) 0 32%/100% 1.5px no-repeat,
+             linear-gradient(#16A34A,#16A34A) 0 66%/100% 1.5px no-repeat}
+.ue-i-v2{width:22px;height:16px;border:1px solid #C7CDD6;border-radius:2px;
+  background:linear-gradient(#16A34A,#16A34A) center/1.5px 100% no-repeat}
+.ue-i-v3{width:22px;height:16px;border:1px solid #C7CDD6;border-radius:2px;
+  background:linear-gradient(#16A34A,#16A34A) 32% 0/1.5px 100% no-repeat,
+             linear-gradient(#16A34A,#16A34A) 68% 0/1.5px 100% no-repeat}
+.ue-i-g9{width:22px;height:16px;border:1px solid #C7CDD6;border-radius:2px;
+  background:linear-gradient(#16A34A,#16A34A) center/100% 1.2px no-repeat,
+             linear-gradient(#16A34A,#16A34A) center/1.2px 100% no-repeat}
+.ue-i-cross{width:22px;height:16px;border:1px solid #C7CDD6;border-radius:2px;
+  background:linear-gradient(#16A34A,#16A34A) center/100% 1.5px no-repeat,
+             linear-gradient(#16A34A,#16A34A) center/1.5px 100% no-repeat}
+.ue-i-box{width:22px;height:16px;border:1.5px dashed #16A34A;border-radius:2px}
+.ue-i-dash{width:22px;height:0;border-top:2px dashed #16A34A}
+.ue-i-solid{width:22px;height:0;border-top:2px solid #16A34A}
+.ue-i-dot{width:22px;height:0;border-top:2px dotted #16A34A}
+
+/* ---------- 搬按钮 ---------- */
+.ue-selbox{position:fixed;display:none;pointer-events:none;z-index:9400;
+  border:2.5px solid #DC2626;border-radius:9px;
+  box-shadow:0 0 0 3px rgba(220,38,38,.25), 0 6px 18px rgba(220,38,38,.28)}
+.ue-selbox::after{content:"已选中";position:absolute;left:-2.5px;top:-23px;
+  background:#DC2626;color:#fff;border-radius:5px;padding:3px 7px;
+  font:700 10px/1 -apple-system,"Segoe UI","PingFang SC",sans-serif;white-space:nowrap;
+  box-shadow:0 2px 6px rgba(220,38,38,.35)}
+body.ue-move-on [data-act],body.ue-move-on .btn{cursor:pointer;
+  outline:1.5px dashed #f59e0b;outline-offset:2px}
+body.ue-move-on [data-act]:hover,body.ue-move-on .btn:hover{outline-color:#d32f2f}
+
+/* ---------- 组件库：拾取 / 扫描 / 项目组件库 ---------- */
+body.ue-pick-on,body.ue-pick-on *{cursor:crosshair!important}
+.ue-pick-hover{outline:2px dashed #DB2777!important;outline-offset:2px;background-image:linear-gradient(rgba(219,39,119,.06),rgba(219,39,119,.06))!important}
+
+.ue-kit-acts{display:flex;flex-wrap:wrap;gap:4px;margin:2px 0 7px}
+.ue-kit-act{font-size:10px;padding:3px 7px;border:1px solid #DDE1E7;border-radius:6px;cursor:pointer;
+  color:#4B5563;background:#FCFCFD;white-space:nowrap}
+.ue-kit-act:hover{border-color:#2563EB;color:#2563EB;background:#F5F8FF}
+
+.ue-kit-grid{gap:6px}
+.ue-kit-item{width:calc(50% - 3px)!important;height:64px!important;position:relative;
+  display:flex!important;flex-direction:column;align-items:stretch;justify-content:flex-start;
+  padding:5px!important;gap:3px;overflow:hidden}
+/* 缩略图：真 DOM 克隆按比例缩小，比文字直观 */
+.ue-kit-thumb{position:relative;flex:0 0 auto;overflow:hidden;background:#FFF;
+  border-radius:4px;outline:1px solid #EDF0F5;pointer-events:none;align-self:flex-start;
+  max-width:100%}
+.ue-kit-thumb-in{transform-origin:top left;pointer-events:none;display:block}
+.ue-kit-thumb-in *{pointer-events:none!important}
+.ue-kit-name{font-size:10px;font-weight:700;line-height:1.15;max-width:100%;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#374151;flex:0 0 auto}
+.ue-kit-del{position:absolute;right:2px;top:2px;font-style:normal;font-size:9px;color:#B6BDC8;
+  padding:1px 4px;border-radius:4px;display:none;background:rgba(255,255,255,.9);z-index:2}
+.ue-kit-item:hover .ue-kit-del{display:block}
+.ue-kit-del:hover{color:#fff;background:#DC2626}
+.ue-kit-empty{font-size:10px;color:#9AA3AF;line-height:1.55;margin:2px 0 0}
+
+/* 从组件库插进来的实例：可拖、可缩放，和 ue-comp 同等对待 */
+.ue-tpl{box-sizing:border-box}
+body.ue-drag-on .ue-tpl{cursor:grab}
+body.ue-drag-on .ue-tpl:hover{outline:1.5px dashed #f59e0b;outline-offset:2px}
+
+/* ===== 单屏模式（UIKit.setSingle(true)） =====
+   并排改布局 → 单屏看真实比例。其它屏是 display:none，不是删掉，
+   关掉立刻原样回来，撤销栈和拖拽记录都不受影响。 */
+body.ue-one-on .stage{
+  justify-content: center;
+  align-items: flex-start;
+  padding-top: 26px;
+}
+body.ue-one-on .phone,
+body.ue-one-on .desk{
+  flex: 0 0 auto;
+  margin: 0;
+}
+/* 单屏下给当前这屏一个轻微强调，免得以为只有一屏 */
+body.ue-one-on .phone.ue-one-on .frame,
+body.ue-one-on .desk.ue-one-on .frame{
+  box-shadow: 0 10px 34px rgba(24, 40, 112, .16);
+}
+
+/* ---------- 搬按钮：右侧剪贴板面板 ---------- */
+#ue-clip{position:fixed;top:0;right:0;bottom:0;width:248px;z-index:9750;display:none;
+  flex-direction:column;background:#fff;border-left:1px solid #DBEAFE;
+  box-shadow:-8px 0 24px rgba(16,24,40,.10);
+  font:12px/1.5 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:#111827}
+#ue-clip.on{display:flex}
+.ue-clip-hd{display:flex;align-items:center;justify-content:space-between;
+  padding:12px 14px;border-bottom:1px solid #EEF0F4;font-weight:800;font-size:13px}
+.ue-clip-hd-r{display:flex;align-items:center;gap:8px}
+.ue-clip-hd em{font-style:normal;font-size:10.5px;font-weight:700;color:#2563EB;
+  background:#EFF4FF;border-radius:10px;padding:1px 7px}
+.ue-clip-hd i{font-style:normal;font-size:10.5px;font-weight:600;color:#6B7280;
+  cursor:pointer;border:1px solid #E3E6EB;border-radius:6px;padding:2px 7px;background:#fff}
+.ue-clip-hd i:hover{color:#1D4ED8;border-color:#93B4FD;background:#EFF6FF}
+.ue-clip-tip{padding:8px 14px;font-size:10px;line-height:1.6;color:#6B7280;
+  background:#F7FAFF;border-bottom:1px solid #EEF0F4}
+.ue-clip-tip b{color:#1D4ED8}
+.ue-clip-list{flex:1;overflow:auto;padding:10px;display:flex;flex-direction:column;gap:8px}
+.ue-clip-empty{font-size:10.5px;color:#9CA3AF;text-align:center;padding:18px 8px;line-height:1.7}
+.ue-clip-item{display:flex;align-items:center;gap:8px;cursor:pointer;flex:0 0 auto;
+  background:#fff;border:1.5px solid #DDE1E7;border-radius:9px;padding:8px 10px;
+  transition:border-color .12s,box-shadow .12s}
+.ue-clip-item:hover{border-color:#93B4FD}
+.ue-clip-item.on{border-color:#2563EB;background:#EFF4FF;box-shadow:0 2px 8px rgba(37,99,235,.18)}
+.ue-clip-item .nm{flex:1;min-width:0}
+.ue-clip-item b{display:block;font-weight:700;font-size:11.5px;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.ue-clip-item em{font-style:normal;color:#9CA3AF;font-size:9.5px}
+.ue-clip-item i{font-style:normal;color:#C7CDD6;font-size:14px;line-height:1;padding:0 1px}
+.ue-clip-item i:hover{color:#DC2626}
+body.ue-clip-on .stage,
+body.ue-clip-on #stage,
+body.ue-clip-on .ue-stage{padding-right:248px;transition:padding-right .18s ease}
+
+/* 剪切占位上的小标 */
+[data-ue-slot]{opacity:.34;outline:2px dashed #C7CDD6;outline-offset:2px}
+[data-ue-slot]::after{content:"已剪走";position:absolute;left:50%;top:50%;
+  transform:translate(-50%,-50%);background:rgba(17,24,39,.72);color:#fff;
+  font:700 9px/1 -apple-system,"Segoe UI","PingFang SC",sans-serif;padding:3px 6px;
+  border-radius:4px;white-space:nowrap;pointer-events:none}
+/* @kernel-css:end */
+</style>
+<style id="shell-css">
+:root{
+  --ink:#1F2430; --ink2:#4B5563; --ink3:#8A93A3;
+  --line:#E3E8F0; --bg:#F4F6FA; --card:#FFFFFF;
+  --brand:#2F4B8F; --brand-l:#EFF4FF; --gold:#C8A24A;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{
+  font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  color:var(--ink); background:var(--bg); -webkit-font-smoothing:antialiased;
+}
+
+/* ---------- 工具条 ---------- */
+.toolbar{
+  position:sticky; top:0; z-index:600; display:flex; align-items:center; gap:6px;
+  padding:8px 12px; background:#FFF; border-bottom:1px solid var(--line);
+  box-shadow:0 1px 6px rgba(24,40,112,.06);
+  flex-wrap:nowrap; overflow-x:auto; overflow-y:hidden;
+}
+.toolbar::-webkit-scrollbar{height:0}
+.toolbar>*{flex:0 0 auto}
+.toolbar .brand{font-weight:700; color:var(--brand); margin-right:8px; font-size:13.5px; white-space:nowrap}
+.toolbar .sep{width:1px; height:20px; background:var(--line); margin:0 4px}
+.tb-btn{
+  font:inherit; font-size:12.5px; padding:6px 10px; border-radius:8px; cursor:pointer;
+  border:1px solid var(--line); background:#FFF; color:var(--ink2); white-space:nowrap;
+}
+.tb-btn:hover{border-color:#C7D2E4; color:var(--ink)}
+.tb-btn.active{background:var(--brand); border-color:var(--brand); color:#fff}
+.tb-btn.ok{background:#16A34A; border-color:#16A34A; color:#fff}
+.tb-btn.err{background:#DC2626; border-color:#DC2626; color:#fff}
+.toolbar #noteBox{
+  font:inherit; font-size:12.5px; padding:6px 10px; border:1px solid var(--line);
+  border-radius:8px; width:140px; color:var(--ink); flex:0 1 140px;
+}
+.toolbar .tb-hint{font-size:11.5px; color:var(--ink3); white-space:nowrap}
+.toolbar .grp{font-size:12px; padding:5px 9px}
+
+/* ---------- 舞台与手机屏 ---------- */
+.stage{position:relative; padding:22px 26px 26px; display:flex; flex-wrap:wrap; gap:24px; align-items:flex-start}
+.phone{width:300px; flex:0 0 auto}
+.phone-cap{
+  font-size:12px; font-weight:700; color:var(--ink2); margin:0 0 6px 2px;
+  display:flex; align-items:center; gap:6px;
+}
+.frame{
+  width:300px; height:648px; background:var(--card); border:1px solid var(--line);
+  border-radius:20px; overflow:hidden; box-shadow:0 6px 20px rgba(24,40,112,.08);
+  display:flex; flex-direction:column;
+}
+.frame .body{flex:1; overflow:auto; padding:12px}
+.frame .body::-webkit-scrollbar{width:4px}
+.frame .body::-webkit-scrollbar-thumb{background:#CBD5E1; border-radius:2px}
+
+/* 桌面/后台用通栏 */
+.desk{
+  width:100%; min-height:620px; background:var(--card); border:1px solid var(--line);
+  border-radius:14px; box-shadow:0 6px 20px rgba(24,40,112,.08); padding:18px 20px;
+}
+
+body.editing .frame,body.editing .desk{outline:2px dashed #93C5FD; outline-offset:2px}
+body.editing .btn{opacity:.85}
+
+/* 示例内容（写新屏时可删） */
+.sample-h{font-size:16px; font-weight:700; margin:2px 0 4px}
+.sample-p{font-size:12.5px; color:var(--ink3); margin:0 0 12px}
+.card{border:1px solid var(--line); border-radius:12px; padding:12px; background:#FFF}
+.btn{
+  display:inline-flex; align-items:center; justify-content:center; gap:5px;
+  padding:9px 14px; border-radius:10px; background:var(--brand); color:#fff;
+  font-size:13px; font-weight:600; cursor:pointer; border:0;
+}
+.btn.ghost{background:var(--brand-l); color:var(--brand)}
+.tabbar{display:flex; justify-content:space-around; border-top:1px solid var(--line); padding:8px 0 6px; font-size:11.5px; color:var(--ink3)}
+.tabbar span{display:flex; flex-direction:column; align-items:center; gap:2px}
+
+/* ---------- 标注层 ---------- */
+#inkLayer{position:absolute; left:0; top:0; z-index:500; display:none}
+
+/* 写字输入框：不用浏览器原生 prompt（很多内嵌预览里会被拦，表现成「点了没反应」） */
+#ue-note{position:fixed; z-index:9750; width:246px; background:#fff; border:1px solid #E6EAF2;
+  border-radius:10px; box-shadow:0 10px 30px rgba(24,40,112,.18); padding:8px; display:none;}
+#ue-note.on{display:block}
+#ue-note textarea{width:100%; box-sizing:border-box; min-height:52px; max-height:110px; resize:none;
+  border:1px solid #E6EAF2; border-radius:7px; padding:7px 8px; font:inherit; font-size:12.5px;
+  line-height:1.5; color:#1A1D2B; outline:none;}
+#ue-note textarea:focus{border-color:#182870}
+#ue-note .bar{display:flex; align-items:center; justify-content:space-between; margin-top:6px;}
+#ue-note .k{font-size:10.5px; color:#8D93A6}
+#ue-note .btns{display:flex; gap:6px}
+#ue-note .b{font-size:11.5px; padding:4px 11px; border-radius:12px; border:1px solid #E6EAF2;
+  background:#fff; color:#5A6076; cursor:pointer}
+#ue-note .b.ok{background:#182870; border-color:#182870; color:#fff; font-weight:700}
+#inkLayer.on{display:block}
+#inkLayer svg{width:100%; height:100%; display:block; overflow:visible}
+#inkLayer.on{cursor:crosshair}
+
+/* ---------- 提示条 ---------- */
+#tip{
+  position:fixed; left:50%; transform:translateX(-50%); bottom:26px; z-index:700;
+  background:#111827; color:#fff; font-size:12.5px; padding:8px 14px; border-radius:8px;
+  box-shadow:0 6px 20px rgba(0,0,0,.22); display:none; max-width:70vw; text-align:center;
+}
+#tip.on{display:block}
+</style>
+</head>
+<body>
+
+<!-- ============================ 工具条（11 键，不要删） ============================ -->
+<div class="toolbar no-drag">
+  <span class="brand">空壳 · 原型</span>
+  <button class="tb-btn" id="btnMark">标注</button>
+  <button class="tb-btn" id="btnPen">画笔</button>
+  <button class="tb-btn" id="btnBox">方框</button>
+  <button class="tb-btn" id="btnClear">清除</button>
+  <span class="sep"></span>
+  <button class="tb-btn" id="btnEdit">改文字</button>
+  <button class="tb-btn" id="btnDrag">拖位置</button>
+  <button class="tb-btn" id="btnMove">搬按钮</button>
+  <button class="tb-btn" id="btnSingle">单屏</button>
+  <button class="tb-btn" id="btnComp">组件</button>
+  <span class="sep"></span>
+  <button class="tb-btn" id="btnSave">保存</button>
+  <button class="tb-btn" id="btnExport">导出</button>
+  <input id="noteBox" placeholder="补充说明（会一起回传）">
+  <span class="tb-hint">Ctrl＋滚轮缩放画布 · 编辑/标注态再点一次退出</span>
+</div>
+
+<!-- ============================ 屏内容（只改这一段） ============================ -->
+<div class="stage" id="stage">
+<!-- @screens:begin -->
+<style>
+:root{--ink:#0F172A;--ink2:#334155;--ink3:#64748B;--line:#E3E9F2;--bg:#F1F4F9;--card:#FFF;--brand:#12B5A5;--brand-l:#E7F8F5;--gold:#C8A24A;--soft:#F7FAFC;--warn:#F59E0B;--danger:#D94B4B}
+.desk{width:920px;min-height:600px;flex:0 0 920px;padding:0;overflow:hidden;background:#F7F9FC}
+.desk .screenbar{height:56px;padding:0 20px;display:flex;align-items:center;justify-content:space-between;background:#FFF;border-bottom:1px solid var(--line)}
+.desk .screenname{font-size:17px;font-weight:750;letter-spacing:-.2px}
+.desk .screenbody{padding:20px;display:grid;grid-template-columns:160px minmax(0,1fr);gap:18px}
+.pnav{background:#FFF;border:1px solid var(--line);border-radius:12px;padding:12px 8px;min-height:490px}
+.pnav .brandmark{font-weight:800;color:var(--brand);padding:8px 10px 16px}
+.pnav .navitem{padding:9px 10px;border-radius:8px;color:var(--ink3);font-size:12px;margin:3px 0;cursor:pointer}
+.pnav .navitem.on{background:var(--brand-l);color:#087F75;font-weight:700}
+.pmain{min-width:0}
+.pheader{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
+.pheader h2{font-size:19px;margin:0;font-weight:750}
+.pheader p{font-size:11.5px;color:var(--ink3);margin:3px 0 0}
+.pbtn{min-height:34px;padding:7px 12px;border:1px solid var(--line);border-radius:8px;background:#FFF;color:var(--ink2);font-size:11.5px;font-weight:650;cursor:pointer;white-space:nowrap}
+.pbtn.primary{background:var(--brand);border-color:var(--brand);color:#FFF}
+.pbtn.subtle{background:var(--brand-l);border-color:transparent;color:#087F75}
+.pbtn.danger{color:#B42318;background:#FFF7F6;border-color:#F5C8C4}
+.pbtn.small{min-height:28px;padding:4px 9px;font-size:10.5px}
+.pcard{background:#FFF;border:1px solid var(--line);border-radius:12px;padding:14px;min-width:0}
+.pcard h3{font-size:13px;margin:0 0 10px;font-weight:750}
+.pstats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin-bottom:12px}
+.pstat{background:#FFF;border:1px solid var(--line);border-radius:10px;padding:11px}
+.pstat b{display:block;font-size:21px;line-height:1.1;margin-bottom:5px}
+.pstat span{font-size:10.5px;color:var(--ink3)}
+.pill{display:inline-flex;align-items:center;padding:3px 8px;border-radius:999px;background:var(--brand-l);color:#087F75;font-size:10px;font-weight:650;white-space:nowrap}
+.pill.gray{background:#F1F5F9;color:#64748B}.pill.warn{background:#FFF4E5;color:#A95F05}.pill.red{background:#FFF0EF;color:#B42318}
+.pfilter{display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin-bottom:11px}
+.pselect,.pinput{min-height:34px;border:1px solid var(--line);border-radius:8px;background:#FFF;padding:6px 9px;font-size:11px;color:var(--ink2)}
+.pselect{display:inline-flex;align-items:center;justify-content:space-between;gap:16px}
+.ptable{width:100%;border-collapse:collapse;font-size:10.5px}
+.ptable th{background:#F8FAFC;color:var(--ink3);font-weight:650;text-align:left;padding:9px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+.ptable td{padding:9px 8px;border-bottom:1px solid #EEF2F6;vertical-align:middle}
+.ptable tr:last-child td{border-bottom:0}
+.pbar{height:7px;border-radius:99px;background:#E7EEF7;overflow:hidden;min-width:65px}.pbar i{display:block;height:100%;border-radius:inherit;background:var(--brand)}
+.pgrid2{display:grid;grid-template-columns:1.3fr .9fr;gap:10px}
+.pgrid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+.psection{font-size:10px;color:var(--ink3);font-weight:700;margin:12px 0 7px;text-transform:uppercase;letter-spacing:.3px}
+.pform{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.pfield{display:flex;flex-direction:column;gap:4px;min-width:0}.pfield label{font-size:10.5px;color:var(--ink2);font-weight:650}
+.pfield .pinput{width:100%;min-height:34px}.pfield.full{grid-column:1/-1}
+.pdays{display:flex;gap:5px;flex-wrap:wrap}.pday{border:1px solid var(--line);border-radius:7px;background:#FFF;padding:5px 8px;font-size:10px;color:var(--ink3)}.pday.on{color:#087F75;background:var(--brand-l);border-color:#B6E8E2;font-weight:700}
+.pchild{display:grid;grid-template-columns:1.25fr .8fr .85fr .8fr;gap:6px;align-items:center;padding:7px 0;border-bottom:1px solid #EEF2F6;font-size:10px}.pchild:last-child{border-bottom:0}
+.pnotice{font-size:10.5px;color:#536170;background:#F5F8FC;border-radius:8px;padding:9px 10px;line-height:1.55}
+.pmobile .frame{border-color:#DDE5EF}.pmobile .body{background:#F8FAFC}.mbrand{display:flex;justify-content:space-between;align-items:center;margin:3px 0 11px}.mbrand b{font-size:14px}.mbrand span{font-size:10px;color:var(--ink3)}
+.mtitle{font-size:18px;font-weight:800;letter-spacing:-.3px;margin:2px 0 3px}.msub{font-size:10.5px;color:var(--ink3);margin:0 0 12px}
+.mcard{background:#FFF;border:1px solid var(--line);border-radius:12px;padding:11px;margin-bottom:9px}.mrow{display:flex;align-items:center;justify-content:space-between;gap:8px}.mrow b{font-size:11.5px}.mrow small{display:block;color:var(--ink3);font-size:9.5px;margin-top:2px}
+.mtask{padding:10px 0;border-bottom:1px solid #EEF2F6}.mtask:last-child{border-bottom:0}.mprogress{height:6px;border-radius:99px;background:#E7EEF7;margin:8px 0 4px;overflow:hidden}.mprogress i{display:block;height:100%;width:72%;background:var(--brand);border-radius:99px}
+.mphoto{height:66px;border-radius:9px;background:#E8F4F1;border:1px solid #D7E9E5;display:flex;align-items:center;justify-content:center;color:#5A877F;font-size:10px}
+.mphoto.alt{background:#EEF2F8;border-color:#E3E9F2;color:#718096}.mphotos{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}
+.mbtn{width:100%;height:38px;border:0;border-radius:9px;background:var(--brand);color:#FFF;font-size:11px;font-weight:700;margin-top:9px}
+.mbtn.ghost{background:var(--brand-l);color:#087F75}.mfield{margin:9px 0}.mfield label{display:block;font-size:10.5px;font-weight:650;color:var(--ink2);margin-bottom:4px}.mfield input{width:100%;height:37px;border:1px solid var(--line);border-radius:8px;padding:0 10px;font-size:11px;background:#FFF}.mfield .split{display:flex;gap:6px}.mfield .split input{flex:1;min-width:0}
+.mtabs{display:flex;justify-content:space-around;border-top:1px solid var(--line);background:#FFF;padding:8px 0;color:var(--ink3);font-size:9px}.mtabs span{cursor:pointer}.mtabs span.on{color:#087F75;font-weight:750}
+.formhint{font-size:9px;color:var(--ink3);line-height:1.5;margin:8px 0}.mcheckbox{display:flex;gap:5px;align-items:center;color:var(--ink3);font-size:9px}
+@media(max-width:760px){.desk{width:920px}.stage{padding:14px}.pstats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+
+<div class="phone pmobile" data-screen="账号登录" data-group="auth">
+  <div class="phone-cap">账号登录</div><div class="frame"><div class="body">
+    <div style="padding:28px 8px 0"><div class="mbrand"><b>小事打卡</b><span>校园团队版</span></div>
+      <div class="mtitle">登录</div><p class="msub">用邮箱账号继续</p>
+      <div class="mfield"><label>账号</label><input value="student@example.com" aria-label="账号邮箱"></div>
+      <div class="mfield"><label>密码</label><div class="split"><input type="password" value="••••••••" data-pwd-field><button class="pbtn small" data-act="toggle-pwd">显示</button></div></div>
+      <button class="mbtn" data-act="login" data-goto="学生团队打卡">登录</button>
+      <div class="mrow" style="margin-top:12px"><a class="formhint" data-goto="找回密码">忘记密码</a><a class="formhint" data-goto="账号注册">注册账号</a></div>
+      <div class="pnotice" style="margin-top:24px">学生、老师和团队负责人通过对应邀请码注册。</div>
+      <div style="margin-top:12px;text-align:center"><a class="formhint" data-act="open-legacy" href="../legacy.html" target="_blank">进入旧版小事打卡</a></div>
+    </div>
+  </div></div>
+</div>
+
+<div class="phone pmobile" data-screen="账号注册" data-group="auth">
+  <div class="phone-cap">账号注册</div><div class="frame"><div class="body">
+    <div style="padding:12px 8px 0"><div class="mbrand"><b>小事打卡</b><span data-goto="账号登录">返回登录</span></div>
+      <div class="mtitle">创建账号</div><p class="msub">注册成功后自动登录</p>
+      <div class="mfield"><label>姓名</label><input placeholder="请输入姓名"></div>
+      <div class="mfield"><label>邮箱</label><input type="email" placeholder="name@example.com"></div>
+      <div class="mfield"><label>设置密码</label><div class="split"><input type="password" value="••••••••" data-pwd-field><button class="pbtn small" data-act="toggle-pwd">显示</button></div></div>
+      <div class="mfield"><label>再次确认</label><div class="split"><input type="password" value="••••••••" data-pwd-field><button class="pbtn small" data-act="toggle-pwd">显示</button></div></div>
+      <div class="mfield"><label>邀请码</label><input placeholder="输入管理员发放的邀请码"></div>
+      <button class="mbtn" data-act="register" data-goto="学生团队搜索">注册并登录</button>
+      <p class="formhint">学生注册后搜索校园团队；教师注册后进入邀请码绑定的团队。</p>
+    </div>
+  </div></div>
+</div>
+
+<div class="phone pmobile" data-screen="找回密码" data-group="auth">
+  <div class="phone-cap">找回密码</div><div class="frame"><div class="body">
+    <div style="padding:20px 8px 0"><div class="mbrand"><b>重设密码</b><span data-goto="账号登录">返回登录</span></div>
+      <p class="msub">验证码将发送至你的注册邮箱</p>
+      <div class="mfield"><label>邮箱</label><input type="email" placeholder="name@example.com"></div>
+      <div class="mfield"><label>验证码</label><div class="split"><input inputmode="numeric" placeholder="输入验证码"><button class="pbtn small" data-act="send-code">发送验证码</button></div></div>
+      <div class="mfield"><label>输入新的密码</label><div class="split"><input type="password" value="••••••••" data-pwd-field><button class="pbtn small" data-act="toggle-pwd">显示</button></div></div>
+      <div class="mfield"><label>再次确认密码</label><div class="split"><input type="password" value="••••••••" data-pwd-field><button class="pbtn small" data-act="toggle-pwd">显示</button></div></div>
+      <button class="mbtn" data-act="reset-password" data-goto="账号登录">确认</button>
+    </div>
+  </div></div>
+</div>
+
+<div class="phone pmobile" data-screen="学生团队打卡" data-group="student">
+  <div class="phone-cap">学生 · 团队打卡</div><div class="frame"><div class="body">
+    <div class="mbrand"><b>海棠校园团队</b><span class="pill">HT-2048</span></div>
+    <div class="mrow"><div><div class="mtitle">今日打卡</div><div class="msub">周一 · 12月8日</div></div><span class="pill">6 / 8 完成</span></div>
+    <div class="mcard"><div class="mrow"><b>团队进度</b><span style="font-size:10px;color:var(--ink3)">我的班级：初二 3 班</span></div><div class="mprogress"><i></i></div><div class="mrow"><small>未完成 2 人</small><small>团队图片动态</small></div></div>
+    <div class="mcard"><div class="mrow"><b>分配给我的任务</b><a class="formhint" data-goto="学生提交图片">查看详情 ›</a></div>
+      <div class="mtask"><div class="mrow"><div><b>助教拉练</b><small>子任务 2 / 4 · 20:00 截止</small></div><span class="pill warn">待打卡</span></div></div>
+      <div class="mtask"><div class="mrow"><div><b>记单词</b><small>今天 22:00 截止</small></div><button class="pbtn small subtle" data-goto="学生提交图片">打卡</button></div></div>
+    </div>
+    <div class="mcard"><div class="mrow"><b>团队打卡图片</b><small>学生可看本团队全部图片</small></div><div class="mphotos"><div class="mphoto">今日打卡</div><div class="mphoto alt">完成</div><div class="mphoto">今日打卡</div></div></div>
+  </div><div class="mtabs"><span class="on">团队打卡</span><span data-goto="学生团队搜索">搜索加入</span><span>我的</span></div></div>
+</div>
+
+<div class="phone pmobile" data-screen="学生团队搜索" data-group="student">
+  <div class="phone-cap">学生 · 搜索团队与班级</div><div class="frame"><div class="body">
+    <div class="mbrand"><b>搜索并加入</b><span data-goto="学生团队打卡">返回团队</span></div>
+    <div class="mcard"><div class="mrow"><b>校园团队</b><span class="pill">使用团队代号</span></div>
+      <div class="mfield"><label>团队代号</label><div class="split"><input value="HT-2048"><button class="pbtn small" data-act="search-team">搜索</button></div></div>
+      <div class="mrow" style="padding:8px 0"><div><b>海棠校园团队</b><small>HT-2048 · 42 名成员</small></div><span class="pill">已加入</span></div>
+      <button class="mbtn ghost" data-act="join-team">加入校园团队</button>
+    </div>
+    <div class="mcard"><div class="mrow"><b>班级</b><span class="pill">由老师创建</span></div>
+      <div class="mfield"><label>班级代号</label><div class="split"><input placeholder="输入班级代号"><button class="pbtn small" data-act="search-class">搜索</button></div></div>
+      <div class="mrow" style="padding:8px 0"><div><b>初二 3 班</b><small>所属团队：海棠校园团队</small></div><span class="pill">可加入</span></div>
+      <button class="mbtn" data-act="join-class">加入班级</button>
+    </div>
+    <p class="formhint">每名学生可加入一个校园团队和一个班级。加入班级前需先加入其所属团队。</p>
+  </div><div class="mtabs"><span data-goto="学生团队打卡">团队打卡</span><span class="on">搜索加入</span><span>我的</span></div></div>
+</div>
+
+<div class="phone pmobile" data-screen="学生提交图片" data-group="student">
+  <div class="phone-cap">学生 · 提交图片</div><div class="frame"><div class="body">
+    <div class="mbrand"><b data-goto="学生团队打卡">‹ 返回团队</b><span>任务详情</span></div>
+    <div class="mtitle">助教拉练</div><p class="msub">模块任务 · 子任务 2 / 4</p>
+    <div class="mcard"><div class="mrow"><b>今日任务：平板支撑</b><span class="pill warn">20:00 截止</span></div><p class="formhint">每周一、三、五打卡 · 需上传图片</p></div>
+    <div class="mcard"><div class="mrow"><b>上传打卡图片</b><small>最多 3 张</small></div>
+      <div class="mphotos"><div class="mphoto">图片预览</div><div class="mphoto alt">添加图片</div><div class="mphoto alt">添加图片</div></div>
+      <button class="mbtn ghost" data-act="choose-photo">选择图片</button>
+      <div class="mfield"><label>本次截止时间</label><div class="pnotice">今天 20:00。截止后 24 小时内可以补交并记录超时长。</div></div>
+      <button class="mbtn" data-act="submit-photo" data-goto="学生团队打卡">提交打卡</button>
+    </div>
+    <div class="pnotice">打卡内容仅保存图片，不提供文字输入框。其他团队的图片不会显示在这里。</div>
+  </div><div class="mtabs"><span class="on" data-goto="学生团队打卡">团队打卡</span><span data-goto="学生团队搜索">搜索加入</span><span>我的</span></div></div>
+</div>
+
+<div class="desk" data-screen="老师团队总览" data-group="teacher">
+  <div class="screenbar"><div class="screenname">校园团队打卡</div><div class="mrow"><span class="pill">老师 · 绑定 3 个团队</span><button class="pbtn small" data-act="switch-team">切换团队⌄</button></div></div>
+  <div class="screenbody"><aside class="pnav"><div class="brandmark">小事打卡</div><div class="navitem on">团队总览</div><div class="navitem" data-goto="老师班级统计">班级打卡</div><div class="navitem" data-goto="老师任务管理">任务管理</div><div class="navitem">我的团队</div></aside>
+    <main class="pmain"><div class="pheader"><div><h2>海棠校园团队</h2><p>团队代号 HT-2048 · 今日打卡概览</p></div><div class="mrow"><button class="pbtn" data-act="export-team">导出统计</button><button class="pbtn primary" data-goto="老师任务管理">布置任务</button></div></div>
+      <div class="pstats"><div class="pstat"><b>42</b><span>团队学生</span></div><div class="pstat"><b>36 / 42</b><span>今日已打卡</span></div><div class="pstat"><b>85.7%</b><span>完成率</span></div><div class="pstat"><b>6</b><span>未打卡</span></div></div>
+      <div class="pfilter"><span class="pselect">校园团队：海棠校园团队⌄</span><span class="pselect">日期：今天⌄</span><span class="pill">图片打卡</span><button class="pbtn small" data-act="export-team">导出当前筛选</button></div>
+      <div class="pcard"><div class="mrow" style="margin-bottom:9px"><h3 style="margin:0">各模块完成情况</h3><span class="formhint">老师可查看本团队学生提交的图片</span></div>
+        <table class="ptable"><thead><tr><th>任务模块</th><th>对象</th><th>应打卡</th><th>已打卡</th><th>未打卡</th><th>完成率</th><th>操作</th></tr></thead><tbody>
+          <tr><td><b>助教拉练</b><br><span class="formhint">4 项子打卡 · 周一/三/五</span></td><td>全团队</td><td>168</td><td>145</td><td>23</td><td><div class="pbar"><i style="width:86%"></i></div></td><td><button class="pbtn small" data-goto="老师班级统计">查看</button></td></tr>
+          <tr><td><b>记单词</b><br><span class="formhint">单项任务 · 每日</span></td><td>初二 3 班</td><td>42</td><td>38</td><td>4</td><td><div class="pbar"><i style="width:90%"></i></div></td><td><button class="pbtn small" data-goto="老师班级统计">查看</button></td></tr>
+          <tr><td><b>课外阅读</b></td><td>指定 12 人</td><td>12</td><td>10</td><td>2</td><td><div class="pbar"><i style="width:83%"></i></div></td><td><button class="pbtn small" data-goto="老师班级统计">查看</button></td></tr>
+        </tbody></table>
+      </div>
+      <div class="pgrid2" style="margin-top:10px"><div class="pcard"><h3>今日未打卡 · 6 人</h3><div class="mrow"><span>李同学 · 初二 3 班</span><span class="pill gray">记单词</span></div><div class="mrow" style="margin-top:8px"><span>周同学 · 初二 1 班</span><span class="pill gray">助教拉练</span></div></div><div class="pcard"><h3>团队代号</h3><div class="mrow"><b style="font-size:17px;letter-spacing:1px">HT-2048</b><button class="pbtn small" data-act="copy-team">复制</button></div><p class="formhint">学生使用此代号搜索并加入团队。</p></div></div>
+    </main></div>
+</div>
+
+<div class="desk" data-screen="老师班级统计" data-group="teacher">
+  <div class="screenbar"><div class="screenname">班级打卡统计</div><div class="mrow"><span class="pill">老师视图</span><button class="pbtn small" data-goto="老师团队总览">返回团队总览</button></div></div>
+  <div class="screenbody"><aside class="pnav"><div class="brandmark">海棠团队</div><div class="navitem" data-goto="老师团队总览">团队总览</div><div class="navitem on">班级打卡</div><div class="navitem" data-goto="老师任务管理">任务管理</div></aside>
+    <main class="pmain"><div class="pheader"><div><h2>初二 3 班</h2><p>班级代号 HT-23B · 所属团队 HT-2048</p></div><div class="mrow"><button class="pbtn" data-act="export-class">导出班级统计</button><button class="pbtn primary" data-goto="老师任务管理">布置班级任务</button></div></div>
+      <div class="pfilter"><span class="pselect">班级：初二 3 班⌄</span><span class="pselect">时间：本周⌄</span><span class="pselect">任务：全部⌄</span></div>
+      <div class="pstats"><div class="pstat"><b>28</b><span>本班学生</span></div><div class="pstat"><b>23 / 28</b><span>今日完成</span></div><div class="pstat"><b>82.1%</b><span>本周完成率</span></div><div class="pstat"><b>5</b><span>待完成</span></div></div>
+      <div class="pcard"><div class="mrow" style="margin-bottom:9px"><h3 style="margin:0">学生打卡明细</h3><span class="formhint">照片和补交时间在任务详情中查看</span></div>
+        <table class="ptable"><thead><tr><th>学生</th><th>助教拉练</th><th>记单词</th><th>今日状态</th><th>本周完成</th><th>操作</th></tr></thead><tbody>
+          <tr><td>陈同学</td><td><span class="pill">4 / 4</span></td><td><span class="pill">已完成</span></td><td>按时</td><td>12 / 12</td><td><button class="pbtn small" data-act="view-checkin">看图片</button></td></tr>
+          <tr><td>李同学</td><td><span class="pill warn">3 / 4</span></td><td><span class="pill gray">未完成</span></td><td>待补交</td><td>9 / 12</td><td><button class="pbtn small" data-act="view-checkin">查看</button></td></tr>
+          <tr><td>周同学</td><td><span class="pill">4 / 4</span></td><td><span class="pill warn">补交 1h12m</span></td><td>补交</td><td>11 / 12</td><td><button class="pbtn small" data-act="view-checkin">看图片</button></td></tr>
+          <tr><td>王同学</td><td><span class="pill gray">2 / 4</span></td><td><span class="pill">已完成</span></td><td>超过24小时</td><td>8 / 12</td><td><button class="pbtn small" data-act="view-checkin">查看</button></td></tr>
+        </tbody></table>
+      </div>
+      <div class="pnotice" style="margin-top:10px">导出内容按当前班级、日期和任务筛选。老师只能访问自己绑定团队中的班级。</div>
+    </main></div>
+</div>
+
+<div class="desk" data-screen="老师任务管理" data-group="teacher">
+  <div class="screenbar"><div class="screenname">模块化任务管理</div><div class="mrow"><span class="pill">海棠校园团队 · HT-2048</span><button class="pbtn small" data-goto="老师团队总览">返回团队总览</button></div></div>
+  <div class="screenbody"><aside class="pnav"><div class="brandmark">海棠团队</div><div class="navitem" data-goto="老师团队总览">团队总览</div><div class="navitem" data-goto="老师班级统计">班级打卡</div><div class="navitem on">任务管理</div><div class="navitem">班级管理</div></aside>
+    <main class="pmain"><div class="pheader"><div><h2>创建或批量编辑任务</h2><p>把多项打卡合成一个模块，统一选择对象后分项设置日期和截止时间。</p></div><button class="pbtn primary" data-act="save-plan">保存任务</button></div>
+      <div class="pgrid2"><section class="pcard"><div class="pfilter"><span class="pill">模块任务</span><span class="pill gray">单项任务</span></div>
+        <div class="pform"><div class="pfield"><label>任务名称</label><input class="pinput" value="助教拉练"></div><div class="pfield"><label>布置对象</label><span class="pselect">选择班级 / 指定学生⌄</span></div><div class="pfield full"><label>包含的子打卡项目</label>
+          <div class="pchild"><b>子任务名称</b><b>截止时间</b><b>打卡日</b><b>对象</b></div>
+          <div class="pchild"><span>1. 俯卧撑</span><span>19:00</span><span>一 · 三 · 五</span><span>本班</span></div>
+          <div class="pchild"><span>2. 深蹲</span><span>19:30</span><span>一 · 三 · 五</span><span>本班</span></div>
+          <div class="pchild"><span>3. 跑步</span><span>20:00</span><span>周二 · 四</span><span>指定学生</span></div>
+          <div class="pchild"><span>4. 拉伸</span><span>20:30</span><span>一 · 三 · 五</span><span>本班</span></div>
+          <button class="pbtn small subtle" data-act="add-subtask">＋ 添加子打卡</button>
+        </div></div>
+        <div class="psection">单项任务示例</div><div class="pchild"><b>记单词</b><span>22:00</span><span>每日</span><span>全团队</span></div>
+      </section>
+      <section class="pcard"><h3>发布与任务状态</h3><div class="pfield"><label>重复周期</label><div class="pdays"><span class="pday on">一</span><span class="pday on">二</span><span class="pday on">三</span><span class="pday on">四</span><span class="pday on">五</span><span class="pday">六</span><span class="pday">日</span></div></div>
+        <div class="pfield" style="margin-top:10px"><label>开始日期</label><input class="pinput" value="2026-12-08"></div>
+        <div class="pnotice" style="margin-top:10px">截止后 24 小时内可补交；记录补交时长。所有日期按上海时区计算。</div>
+        <div class="psection">已布置任务</div><div class="mrow" style="padding:8px 0;border-bottom:1px solid #EEF2F6"><span>助教拉练 · 4 项</span><span class="pill">进行中</span></div>
+        <div class="mrow" style="padding:8px 0"><span>记单词 · 单项</span><span class="pill gray">已结束</span></div>
+        <div class="mrow" style="gap:5px;flex-wrap:wrap"><button class="pbtn small" data-act="withdraw">撤回</button><button class="pbtn small" data-act="end">结束</button><button class="pbtn small danger" data-act="delete-task">删除</button></div>
+      </section></div>
+      <div class="pnotice" style="margin-top:10px">删除任务只隐藏任务定义，历史打卡和统计保留；永久清除由系统管理员操作。</div>
+    </main></div>
+</div>
+
+<div class="desk" data-screen="负责人团队看板" data-group="leader">
+  <div class="screenbar"><div class="screenname">校园团队负责人</div><div class="mrow"><span class="pill">负责人</span><span class="pill gray">最多一个在用团队</span></div></div>
+  <div class="screenbody"><aside class="pnav"><div class="brandmark">小事打卡</div><div class="navitem on">团队打卡</div><div class="navitem" data-goto="老师任务管理">布置任务</div><div class="navitem">团队设置</div></aside>
+    <main class="pmain"><div class="pheader"><div><h2>海棠校园团队</h2><p>团队代号 HT-2048 · 负责人可查看本团队打卡</p></div><div class="mrow"><button class="pbtn" data-act="export-missing">导出未打卡名单</button><button class="pbtn primary" data-goto="老师任务管理">布置任务</button></div></div>
+      <div class="pstats"><div class="pstat"><b>42</b><span>在册学生</span></div><div class="pstat"><b>36</b><span>今日已打卡</span></div><div class="pstat"><b>6</b><span>未打卡人数</span></div><div class="pstat"><b>85.7%</b><span>今日完成率</span></div></div>
+      <div class="pgrid2"><div class="pcard"><h3>今日未打卡</h3><table class="ptable"><thead><tr><th>姓名</th><th>班级</th><th>待完成任务</th></tr></thead><tbody><tr><td>李同学</td><td>初二 3 班</td><td>记单词</td></tr><tr><td>周同学</td><td>初二 1 班</td><td>助教拉练</td></tr><tr><td>王同学</td><td>初二 2 班</td><td>助教拉练、记单词</td></tr></tbody></table><button class="pbtn small" data-act="export-missing" style="margin-top:9px">导出名单 CSV</button></div>
+        <div class="pcard"><h3>团队管理</h3><div class="psection">团队代号</div><div class="mrow"><b style="font-size:17px">HT-2048</b><button class="pbtn small" data-act="copy-team">复制</button></div><div class="psection">团队操作</div><button class="pbtn danger" data-act="hide-team">删除校园团队</button><p class="formhint">删除后团队从常规列表隐藏，历史任务、照片和统计保留；永久清除由系统管理员处理。</p></div></div>
+    </main></div>
+</div>
+
+<div class="desk" data-screen="系统管理员邀请码" data-group="admin">
+  <div class="screenbar"><div class="screenname">系统管理 · 邀请码</div><div class="mrow"><span class="pill">系统管理员</span><span class="formhint">权限码发放中心</span></div></div>
+  <div class="screenbody"><aside class="pnav"><div class="brandmark">小事打卡</div><div class="navitem on">邀请码管理</div><div class="navitem">账号与团队</div><div class="navitem">操作记录</div></aside>
+    <main class="pmain"><div class="pheader"><div><h2>创建邀请码</h2><p>按权限类型配置发放范围和可注册人数；新角色可从角色配置扩展。</p></div><button class="pbtn primary" data-act="create-invite">生成邀请码</button></div>
+      <div class="pcard"><div class="pform"><div class="pfield"><label>权限类型</label><span class="pselect">学生 / 教师 / 团队负责人⌄</span></div><div class="pfield"><label>可注册人数</label><input class="pinput" type="number" value="30" min="1"></div>
+        <div class="pfield"><label>绑定校园团队（教师码必选）</label><span class="pselect">选择团队 HT-2048⌄</span></div><div class="pfield"><label>有效期（可选）</label><input class="pinput" value="不设置，到管理员撤销为止"></div>
+        <div class="pfield full"><label>权限说明</label><div class="pnotice">学生码授予学生身份，之后用团队代号加入团队；教师码直接绑定所选团队；负责人码允许创建一个在用团队。</div></div>
+      </div></div>
+      <div class="psection">已生成的邀请码</div><div class="pcard"><table class="ptable"><thead><tr><th>邀请码</th><th>类型</th><th>团队范围</th><th>已注册 / 上限</th><th>状态</th><th>操作</th></tr></thead><tbody>
+        <tr><td><b>STU-8FQ2</b></td><td>学生</td><td>注册后自选团队</td><td>18 / 30</td><td><span class="pill">有效</span></td><td><button class="pbtn small" data-act="copy-invite">复制</button> <button class="pbtn small danger" data-act="revoke-invite">撤销</button></td></tr>
+        <tr><td><b>TCH-3KPL</b></td><td>教师</td><td>HT-2048 海棠</td><td>2 / 3</td><td><span class="pill warn">余 1 名</span></td><td><button class="pbtn small" data-act="copy-invite">复制</button> <button class="pbtn small danger" data-act="revoke-invite">撤销</button></td></tr>
+        <tr><td><b>LDR-5MNA</b></td><td>团队负责人</td><td>创建团队权限</td><td>1 / 1</td><td><span class="pill gray">名额已用完</span></td><td><button class="pbtn small" data-act="view-invite">查看记录</button></td></tr>
+      </tbody></table></div>
+      <div class="pnotice" style="margin-top:10px">名额只在注册授权成功时扣减。停用或撤销的代码不能继续注册；系统管理员通过独立配置授予，不从公开注册页自选。</div>
+    </main></div>
+</div>
+
+<script>
+window.__PROJECT_KIT__=[];
+(function(){
+  document.addEventListener('click',function(e){
+    var b=e.target.closest('[data-act]');if(!b)return;
+    if(b.dataset.act==='toggle-pwd'){var input=b.parentElement.querySelector('[data-pwd-field]');if(input){input.type=input.type==='password'?'text':'password';b.textContent=input.type==='password'?'显示':'隐藏';}}
+    if(b.dataset.act==='send-code'){b.textContent='已发送';b.disabled=true;setTimeout(function(){b.disabled=false;b.textContent='重新发送';},1500);}
+    if(b.dataset.act==='add-subtask'){var host=b.parentElement;var row=document.createElement('div');row.className='pchild';row.innerHTML='<span>新增子任务</span><span>设置时间</span><span>选择打卡日</span><span>选择对象</span>';host.insertBefore(row,b);}
+    if(b.dataset.act==='withdraw'||b.dataset.act==='end'||b.dataset.act==='delete-task'||b.dataset.act==='revoke-invite'||b.dataset.act==='hide-team'){b.classList.toggle('active');b.textContent=b.classList.contains('active')?'已选择':'已取消';}
+  });
+})();
+</script>
+<!-- @screens:end -->
+</div>
+
+<div id="inkLayer"><svg id="inkSvg" xmlns="http://www.w3.org/2000/svg"></svg></div>
+<div id="ue-note" class="no-drag">
+  <textarea placeholder="写一句需求说明…（回车确定，Shift+回车换行）"></textarea>
+  <div class="bar"><span class="k">Esc 取消</span><span class="btns"><span class="b" data-x="cancel">取消</span><span class="b ok" data-x="ok">确定</span></span></div>
+</div>
+
+<div id="tip"></div>
+
+<!-- ============================ 工具条逻辑 ============================ -->
+<script id="shell-js">
+(function () {
+  'use strict';
+
+  /* ---------- 保存通道 ---------- */
+  var SAVE_PORT = 8791;                       // 必须等于 proto_server.py 实际端口
+  var FILE_NAME = document.title + '.html';   // 回传用的文件名
+  var sameOrigin = (location.hostname === '127.0.0.1' || location.hostname === 'localhost')
+                   && String(location.port) === String(SAVE_PORT);
+  var API = sameOrigin ? '' : 'http://127.0.0.1:' + SAVE_PORT;
+
+  var $ = function (id) { return document.getElementById(id); };
+  var btnMark = $('btnMark'), btnPen = $('btnPen'), btnBox = $('btnBox');
+  var btnClear = $('btnClear'), btnEdit = $('btnEdit'), btnDrag = $('btnDrag'), btnMove = $('btnMove');
+  var btnComp = $('btnComp'), btnSave = $('btnSave'), btnExport = $('btnExport'), noteBox = $('noteBox');
+  var tip = $('tip');
+  var stage = $('stage'), layer = $('inkLayer'), svg = $('inkSvg');
+
+  var tipTimer = null;
+  function toast(msg, ms) {
+    tip.textContent = msg; tip.classList.add('on');
+    clearTimeout(tipTimer);
+    tipTimer = setTimeout(function () { tip.classList.remove('on'); }, ms || 2600);
+  }
+
+  /* ================= 1. 标注 ================= */
+  var NS = 'http://www.w3.org/2000/svg';
+  var inkOn = false, tool = 'pen', inkColor = '#D32F2F';
+  var marks = [], seq = 0, cur = null, strokePointer = null, sx = 0, sy = 0;
+
+  function boxMark(node) {
+    return { type: 'box', x: +node.getAttribute('x'), y: +node.getAttribute('y'),
+      w: +node.getAttribute('width'), h: +node.getAttribute('height') };
+  }
+
+  // 旧版导出的 HTML 只保留 SVG。直接从原节点恢复回传数据和编号。
+  Array.from(svg.children).forEach(function (node) {
+    if (node.localName === 'path' && node.hasAttribute('d')) {
+      marks.push({ type: 'pen', d: node.getAttribute('d') });
+    } else if (node.localName === 'rect') {
+      marks.push(boxMark(node));
+    } else if (node.localName === 'g') {
+      var dot = node.querySelector('circle'), caption = node.querySelector('text');
+      var label = caption && caption.textContent.match(/^\s*(\d+)\s+([\s\S]*)$/);
+      if (!dot || !label) return;
+      var number = +label[1];
+      marks.push({ type: 'text', n: number, x: Math.round(+dot.getAttribute('cx')),
+        y: Math.round(+dot.getAttribute('cy')), text: caption.getAttribute('title') || label[2] });
+      seq = Math.max(seq, number);
+    }
+  });
+
+  function rememberMark(node, mark, label) {
+    var previousSeq = seq;
+    function add() {
+      svg.appendChild(node);
+      marks.push(mark);
+      if (mark.type === 'text') seq = mark.n;
+    }
+    add();
+    if (window.UIKit) UIKit.pushUndo(label, function () {
+      node.remove();
+      var index = marks.indexOf(mark);
+      if (index >= 0) marks.splice(index, 1);
+      seq = previousSeq;
+    }, add);
+  }
+
+  function toSvg(sv, ev) {
+    var pt = sv.createSVGPoint();
+    pt.x = ev.clientX; pt.y = ev.clientY;
+    var m = sv.getScreenCTM();
+    if (!m) return { x: 0, y: 0 };
+    return pt.matrixTransform(m.inverse());
+  }
+
+  function fitInk() {
+    var host = document.querySelector('[data-ue-ink-host]') || stage;
+    if (layer.parentNode !== host) host.appendChild(layer);
+    // 标注跟随真正的画布缩放；测量前清尺寸，避免旧蒙层撑大画布。
+    layer.style.width = '0px'; layer.style.height = '0px';
+    var w = host.scrollWidth, h = host.scrollHeight;
+    layer.style.width = w + 'px';
+    layer.style.height = h + 'px';
+    svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
+  }
+  window.addEventListener('load', fitInk);
+  window.addEventListener('resize', fitInk);
+  window.addEventListener('ue:canvaszoom', fitInk);
+
+  function setInk(on, t) {
+    if (noteAt && (!on || (t && t !== tool))) finishNote();
+    if (!on || (t && t !== tool)) cancelStroke();
+    inkOn = on;
+    if (t) tool = t;
+    layer.classList.toggle('on', on);
+    document.body.classList.toggle('inking', on);
+    /* 写字并进「标注」了：标注开着、且当前工具是写字时，标注那颗按钮保持高亮 */
+    btnMark.classList.toggle('active', on && (!tool || tool === 'text'));
+    btnPen.classList.toggle('active', on && tool === 'pen');
+    btnBox.classList.toggle('active', on && tool === 'box');
+    if (on) {
+      fitInk();
+      if (editing) setEdit(false);
+      if (window.UIKit && UIKit.isDragOn()) { UIKit.setDrag(false); btnDrag.classList.remove('active'); }
+      if (window.UIKit && UIKit.isMoveOn()) { UIKit.setMove(false); btnMove.classList.remove('active'); }
+      if (window.UIKit && UIKit.isPanelOpen()) UIKit.closePanel();
+    }
+  }
+
+  /* 「标注」= 写需求说明。点一下进入，再点页面上任意位置就开始写字（自动编号）。
+     原来那支独立的「写字」笔已经并进来。
+     状态机：当前不是写字 → 切到写字（保持开着）；已经是写字 → 再点才退出。
+     这样从「画笔/方框」切过来时不会先关一次，省一次点击。 */
+  btnMark.onclick = function () {
+    if (inkOn && tool === 'text') { setInk(false); toast('已退出标注'); return; }
+    setInk(true, 'text');
+    toast('标注：点页面上任意位置写一句需求说明，自动编号 · 再点一次退出');
+  };
+  btnPen.onclick  = function () {
+    setInk(!(inkOn && tool === 'pen'), 'pen');
+    if (inkOn) toast('画笔：按住拖动画线（只点一下也会留一个点）· Ctrl+Z 撤销');
+  };
+  btnBox.onclick  = function () {
+    setInk(!(inkOn && tool === 'box'), 'box');
+    if (inkOn) toast('方框：按住拖出一个框 · Ctrl+Z 撤销');
+  };
+
+  btnClear.onclick = function () {
+    closeNote();
+    cancelStroke();
+    if (!marks.length && !svg.childNodes.length) { toast('没有标注可清'); return; }
+    var nodes = Array.from(svg.childNodes), previousMarks = marks.slice(), previousSeq = seq;
+    function clearMarks() {
+      svg.replaceChildren();
+      marks = [];
+      seq = 0;
+    }
+    clearMarks();
+    if (window.UIKit) UIKit.pushUndo('清除标注', function () {
+      nodes.forEach(function (node) { svg.appendChild(node); });
+      marks = previousMarks.slice();
+      seq = previousSeq;
+      fitInk();
+    }, clearMarks);
+    toast('已清除，Ctrl+Z 可退回');
+  };
+
+  /* ---------- 写字：页面内输入框 ----------
+     为什么不用 prompt：原生 prompt 在内嵌预览面板里会被拦、连开几次浏览器也会自动屏蔽，
+     用户看到的就是「点了标注再点页面，什么都没发生」。 */
+  var noteEl = document.getElementById('ue-note');
+  var noteTa = noteEl ? noteEl.querySelector('textarea') : null;
+  var noteAt = null;       // {x, y} 待落点的 SVG 坐标
+
+  function openNote(x, y, clientX, clientY) {
+    if (!noteEl) return;
+    if (noteAt) finishNote();
+    noteAt = { x: x, y: y };
+    noteEl.classList.add('on');
+    // 落点是画布坐标，固定定位的输入框要用点击时的视口坐标。
+    var rect = noteEl.getBoundingClientRect(), gap = 14, margin = 10;
+    var maxLeft = document.documentElement.clientWidth - rect.width - margin;
+    var maxTop = window.innerHeight - rect.height - margin;
+    var left = clientX + gap <= maxLeft ? clientX + gap : clientX - gap - rect.width;
+    var top = clientY + gap <= maxTop ? clientY + gap : clientY - gap - rect.height;
+    noteEl.style.left = Math.max(margin, Math.min(maxLeft, left)) + 'px';
+    noteEl.style.top = Math.max(margin, Math.min(maxTop, top)) + 'px';
+    noteTa.value = '';
+    noteTa.focus({ preventScroll: true });
+  }
+
+  function closeNote() {
+    if (!noteEl) return;
+    noteEl.classList.remove('on');
+    noteAt = null;
+  }
+
+  function finishNote() {
+    if (noteAt && noteTa.value.trim()) commitNote();
+    else closeNote();
+  }
+
+  function commitNote() {
+    if (!noteAt) return;
+    var text = (noteTa.value || '').trim();
+    if (!text) { toast('没写字，已取消'); closeNote(); return; }
+    var x = noteAt.x, y = noteAt.y;
+    closeNote();
+    var number = seq + 1;
+    var short = text.length > 18 ? text.slice(0, 18) + '…' : text;
+    var g = document.createElementNS(NS, 'g');
+    var c = document.createElementNS(NS, 'circle');
+    c.setAttribute('cx', x); c.setAttribute('cy', y); c.setAttribute('r', 9);
+    c.setAttribute('fill', inkColor);
+    var t = document.createElementNS(NS, 'text');
+    t.setAttribute('x', x + 13); t.setAttribute('y', y + 4);
+    t.setAttribute('font-size', '12'); t.setAttribute('fill', inkColor);
+    t.setAttribute('style', 'paint-order:stroke;stroke:#fff;stroke-width:3.5px');
+    t.setAttribute('title', text);          /* 完整原文，导出后仍在 DOM 里 */
+    t.textContent = number + ' ' + short;
+    g.appendChild(c); g.appendChild(t);
+    rememberMark(g, { type: 'text', n: number, x: x, y: y, text: text }, '写字标注');
+    toast('已加第 ' + number + ' 条');
+  }
+
+  if (noteEl) {
+    noteEl.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-x]');
+      if (!b) return;
+      e.stopPropagation();
+      if (b.getAttribute('data-x') === 'ok') commitNote(); else closeNote();
+    });
+    noteTa.addEventListener('keydown', function (e) {
+      e.stopPropagation();
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); commitNote(); }
+      else if (e.key === 'Escape') { e.preventDefault(); closeNote(); }
+    });
+  }
+
+  function cancelStroke() {
+    if (!cur) return;
+    cur.remove();
+    cur = null;
+    if (strokePointer !== null && layer.hasPointerCapture(strokePointer)) {
+      layer.releasePointerCapture(strokePointer);
+    }
+    strokePointer = null;
+  }
+
+  layer.addEventListener('pointerdown', function (e) {
+    if (!inkOn || cur || e.button !== 0) return;
+    var p = toSvg(svg, e), x = p.x, y = p.y;
+
+    if (tool === 'text') {
+      /* 弹页面内的小输入框，不用原生 prompt：
+         原生 prompt 在内嵌预览 / 多开几次之后会被浏览器拦掉，用户只看到「点了没反应」。 */
+      e.preventDefault();
+      openNote(Math.round(x), Math.round(y), e.clientX, e.clientY);
+      return;
+    }
+    sx = x; sy = y;
+    if (tool === 'pen') {
+      cur = document.createElementNS(NS, 'path');
+      cur.setAttribute('fill', 'none'); cur.setAttribute('stroke', inkColor);
+      cur.setAttribute('stroke-width', '2.5'); cur.setAttribute('stroke-linecap', 'round');
+      cur.setAttribute('d', 'M' + x + ' ' + y);
+    } else {
+      cur = document.createElementNS(NS, 'rect');
+      cur.setAttribute('fill', 'none'); cur.setAttribute('stroke', inkColor);
+      cur.setAttribute('stroke-width', '2.5');
+      cur.setAttribute('x', x); cur.setAttribute('y', y);
+      cur.setAttribute('width', 0); cur.setAttribute('height', 0);
+    }
+    svg.appendChild(cur);
+    strokePointer = e.pointerId;
+    if (e.isTrusted) layer.setPointerCapture(strokePointer);
+    e.preventDefault();
+  });
+
+  layer.addEventListener('pointermove', function (e) {
+    if (!cur || e.pointerId !== strokePointer) return;
+    var p = toSvg(svg, e), x = p.x, y = p.y;
+    if (tool === 'pen') {
+      cur.setAttribute('d', cur.getAttribute('d') + 'L' + x + ' ' + y);
+    } else {
+      cur.setAttribute('x', Math.min(sx, x)); cur.setAttribute('y', Math.min(sy, y));
+      cur.setAttribute('width', Math.abs(x - sx)); cur.setAttribute('height', Math.abs(y - sy));
+    }
+  });
+
+  layer.addEventListener('pointerup', function (e) {
+    if (!cur || e.pointerId !== strokePointer) return;
+    var node = cur, rec;
+
+    if (tool === 'pen') {
+      /* 只点一下没拖：path 里只有一个 M，画出来是空的 —— 用户会以为「标注坏了」。
+         补一个极小线段 + 圆头线帽，落成一个可见的点。 */
+      var d = node.getAttribute('d') || '';
+      if (d.indexOf('L') < 0) {
+        node.setAttribute('d', d + 'L' + (sx + 0.6) + ' ' + sy);
+      }
+      rec = { type: 'pen', d: node.getAttribute('d') };
+    } else {
+      /* 方框同理：原地按一下是 0×0，看不见。给个最小 12px 的框 */
+      var bw = +node.getAttribute('width'), bh = +node.getAttribute('height');
+      if (bw < 6 && bh < 6) {
+        var bx = +node.getAttribute('x'), by = +node.getAttribute('y');
+        node.setAttribute('x', bx - 6); node.setAttribute('y', by - 6);
+        node.setAttribute('width', 12); node.setAttribute('height', 12);
+      }
+      rec = boxMark(node);
+    }
+    cur = null;
+    strokePointer = null;
+    rememberMark(node, rec, '标注');
+  });
+  ['pointercancel', 'lostpointercapture'].forEach(function (type) {
+    layer.addEventListener(type, function (e) { if (e.pointerId === strokePointer) cancelStroke(); });
+  });
+
+  /* ================= 2. 改文字 ================= */
+  var editing = false;
+  function setEdit(on) {
+    if (!on) finishEditRecord();
+    editing = on;
+    btnEdit.classList.toggle('active', on);
+    document.body.classList.toggle('editing', on);
+    /* contenteditable 加在整块容器上，只加 .card 会改不了标题栏和胶囊 */
+    document.querySelectorAll('.frame, .desk, .phone-cap').forEach(function (el) {
+      el.setAttribute('contenteditable', on ? 'true' : 'false');
+      el.setAttribute('spellcheck', 'false');
+    });
+    if (on) {
+      if (inkOn) setInk(false);
+      if (window.UIKit && UIKit.isDragOn()) { UIKit.setDrag(false); btnDrag.classList.remove('active'); }
+      if (window.UIKit && UIKit.isMoveOn()) { UIKit.setMove(false); btnMove.classList.remove('active'); }
+      if (window.UIKit && UIKit.isPanelOpen()) UIKit.closePanel();
+      toast('改文字：直接点文字敲，改完再点一次「改文字」退出');
+    }
+  }
+  btnEdit.onclick = function () { setEdit(!editing); };
+
+  /* 改文字用 DOM 反向操作入栈：保留子节点身份和其事件监听器。 */
+  var editRec = null, editTimer = null;
+  var editObserver = new MutationObserver(function () {});
+  function editAttrValue(el, name) {
+    return el.hasAttribute(name) ? el.getAttribute(name) : null;
+  }
+  function captureEditMutations(rec) {
+    var mutations = editObserver.takeRecords(), ops = [];
+    for (var i = 0; i < mutations.length; i++) {
+      var m = mutations[i];
+      if (m.type === 'characterData') {
+        ops.push({ type: 'text', target: m.target, oldValue: m.oldValue, newValue: null });
+      } else if (m.type === 'attributes') {
+        ops.push({ type: 'attr', target: m.target, name: m.attributeName,
+          oldValue: m.oldValue, newValue: null });
+      } else if (m.type === 'childList') {
+        ops.push({ type: 'children', target: m.target,
+          added: Array.prototype.slice.call(m.addedNodes),
+          removed: Array.prototype.slice.call(m.removedNodes),
+          previous: m.previousSibling, next: m.nextSibling });
+      }
+    }
+    for (var j = 0; j < ops.length; j++) {
+      var op = ops[j];
+      if (op.type !== 'text' && op.type !== 'attr') continue;
+      var nextValue = null, found = false;
+      for (var k = j + 1; k < ops.length; k++) {
+        if (ops[k].target === op.target && ops[k].type === op.type &&
+            (op.type !== 'attr' || ops[k].name === op.name)) {
+          nextValue = ops[k].oldValue; found = true; break;
+        }
+      }
+      if (!found) nextValue = op.type === 'text' ? op.target.data : editAttrValue(op.target, op.name);
+      op.newValue = nextValue;
+    }
+    Array.prototype.push.apply(rec.ops, ops);
+  }
+  function setEditAttr(el, name, value) {
+    if (value === null) el.removeAttribute(name); else el.setAttribute(name, value);
+  }
+  function applyEditOps(rec, forward) {
+    editObserver.disconnect();
+    var ops = rec.ops;
+    for (var n = forward ? 0 : ops.length - 1;
+         forward ? n < ops.length : n >= 0;
+         n += forward ? 1 : -1) {
+      var op = ops[n];
+      if (op.type === 'text') op.target.data = forward ? op.newValue : op.oldValue;
+      else if (op.type === 'attr') setEditAttr(op.target, op.name, forward ? op.newValue : op.oldValue);
+      else {
+        var remove = forward ? op.removed : op.added;
+        var insert = forward ? op.added : op.removed;
+        remove.forEach(function (node) { if (node.parentNode === op.target) op.target.removeChild(node); });
+        var anchor = op.next && op.next.parentNode === op.target ? op.next : null;
+        if (!anchor && op.previous && op.previous.parentNode === op.target)
+          anchor = op.previous.nextSibling;
+        insert.forEach(function (node) { op.target.insertBefore(node, anchor); });
+      }
+    }
+    if (editing && rec.el.isConnected) editObserver.observe(rec.el, {
+      subtree: true, childList: true, characterData: true, attributes: true,
+      characterDataOldValue: true, attributeOldValue: true
+    });
+  }
+  function finishEditRecord() {
+    clearTimeout(editTimer);
+    editTimer = null;
+    if (!editRec) return;
+    var rec = editRec;
+    captureEditMutations(rec);
+    editRec = null;
+    editObserver.disconnect();
+    if (!rec.ops.length || !window.UIKit) return;
+    UIKit.pushUndo('改文字', function () { applyEditOps(rec, false); },
+                              function () { applyEditOps(rec, true); });
+  }
+  /* 找编辑容器：谁身上写着 contenteditable 就记谁。
+     以前写死了 .frame / .desk / .phone-cap，别的容器（.phone / .body / .card）
+     一个字都不会入栈，用户按 Ctrl+Z 就静默无反应。 */
+  function editHostOf(target) {
+    if (!target || !target.closest) return null;
+    var host = target.closest('[contenteditable="true"], [contenteditable=""]');
+    if (host) return host;
+    if (target.isContentEditable) {
+      var n = target;
+      while (n && n !== document.body) {
+        if (n.isContentEditable) return n;
+        n = n.parentElement;
+      }
+    }
+    return null;
+  }
+  function beginEditRecord(el) {
+    if (editRec && editRec.el !== el) finishEditRecord();
+    if (editRec) return editRec;
+    editRec = { el: el, ops: [] };
+    editObserver.observe(el, { subtree: true, childList: true, characterData: true,
+      attributes: true, characterDataOldValue: true, attributeOldValue: true });
+    return editRec;
+  }
+  document.addEventListener('beforeinput', function (e) {
+    if (!editing) return;
+    var el = editHostOf(e.target);
+    if (el) beginEditRecord(el);
+  }, true);
+  document.addEventListener('input', function (e) {
+    if (!editing) return;
+    // 有些输入法 / 拖拽粘贴不触发 beforeinput，这里补一道：没开记录就现开
+    if (!editRec) {
+      var el = editHostOf(e.target);
+      if (!el) return;
+      beginEditRecord(el);
+    }
+    captureEditMutations(editRec);
+    clearTimeout(editTimer);
+    editTimer = setTimeout(finishEditRecord, 400);
+  }, true);
+  /* Flush before the kernel handles Ctrl+Z so the keystroke reverses the latest text edit. */
+  document.addEventListener('keydown', function (e) {
+    var key = String(e.key || '').toLowerCase();
+    var undoKey = key === 'z' || e.code === 'KeyZ' || e.keyCode === 90;
+    var redoKey = key === 'y' || e.code === 'KeyY' || e.keyCode === 89 ||
+      (undoKey && e.shiftKey);
+    if (editing && (e.ctrlKey || e.metaKey) && (undoKey || redoKey)) finishEditRecord();
+  }, true);
+
+  /* ================= 3. 拖位置（内核） ================= */
+  btnDrag.onclick = function () {
+    if (!window.UIKit) return toast('内核没挂上，检查底部内核块是否完整');
+    if (editing) setEdit(false);
+    if (inkOn) setInk(false);
+    UIKit.setDrag(!UIKit.isDragOn());
+    syncModeButtons();
+  };
+
+  /* ================= 4. 搬按钮（内核两段式） ================= */
+  btnMove.onclick = function () {
+    if (!window.UIKit) return toast('内核没挂上');
+    if (editing) setEdit(false);
+    if (inkOn) setInk(false);
+    UIKit.setMove(!UIKit.isMoveOn());
+    syncModeButtons();
+  };
+
+  /* ================= 4.5 单屏模式（内核） ================= */
+  var btnSingle = document.getElementById('btnSingle');
+  if (btnSingle) {
+    btnSingle.onclick = function () {
+      if (!window.UIKit) return toast('内核没挂上');
+      if (editing) setEdit(false);
+      if (inkOn) setInk(false);
+      UIKit.setSingle(!UIKit.isSingleOn());
+      syncModeButtons();
+    };
+  }
+
+  /* ================= 5. 组件面板（内核） ================= */
+  btnComp.onclick = function () {
+    if (!window.UIKit) return toast('内核没挂上');
+    if (editing) setEdit(false);
+    if (inkOn) setInk(false);
+    UIKit.togglePanel();
+    syncModeButtons();
+  };
+  function syncModeButtons() {
+    var modes = document.body.classList;
+    btnDrag.classList.toggle('active', modes.contains('ue-drag-on'));
+    btnMove.classList.toggle('active', modes.contains('ue-move-on'));
+    btnComp.classList.toggle('active', modes.contains('ue-panel-on'));
+    if (btnSingle) btnSingle.classList.toggle('active', modes.contains('ue-one-on'));
+  }
+  new MutationObserver(syncModeButtons).observe(document.body, {
+    attributes: true, attributeFilter: ['class']
+  });
+
+  /* ================= 6. 保存 ================= */
+  function serializePrototype() {
+    if (editing) setEdit(false);
+    if (inkOn) setInk(false);
+    return UIKit.prototypeHtml();
+  }
+
+  function showSaveResult(label, ok, message) {
+    btnSave.textContent = label;
+    btnSave.classList.toggle('ok', ok);
+    btnSave.classList.toggle('err', !ok);
+    if (message) toast(message);
+  }
+
+  var saving = false;
+  async function saveNow() {
+    if (saving) return;
+    saving = true;
+    var payload, response;
+    try {
+      var html = serializePrototype();
+      var extra = UIKit.collect();
+      payload = {
+        file: FILE_NAME,
+        source_url: location.protocol === 'file:' ? location.href : undefined,
+        html: html,
+        marks: marks,
+        moves: extra.moves,
+        drags: extra.drags,
+        comps: extra.comps,
+        edits: extra.edits,
+        moved: extra.moved,
+        note: noteBox.value
+      };
+      btnSave.disabled = true;
+      btnSave.textContent = '保存中…';
+      btnSave.classList.remove('ok', 'err');
+      response = await fetch(API + '/save', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      var result = await response.json();
+      if (!response.ok || !result || result.ok !== true) {
+        var wrongTarget = result && result.code === 'target_mismatch';
+        showSaveResult('保存失败', false, wrongTarget ? '当前保存通道连到另一份原型，点「导出」保留改动' :
+          '保存服务未确认成功，点「导出」保留改动');
+      } else if (result.written_page) {
+        showSaveResult('已保存原文件', true);
+      } else {
+        var writeFailed = result.write_back === true || !!result.write_error;
+        showSaveResult('已保存副本', true, writeFailed ? '原文件写回失败，已保存副本' : '已保存副本，原文件未改动');
+      }
+    } catch (error) {
+      if (!payload) showSaveResult('保存失败', false, '生成原型 HTML 失败');
+      else if (response) showSaveResult('保存失败', false, '保存服务返回异常，点「导出」保留改动');
+      else showSaveResult('保存通道没开', false, '无法连接保存服务，点「导出」保留改动');
+    } finally {
+      saving = false;
+      btnSave.disabled = false;
+    }
+  }
+  btnSave.onclick = saveNow;
+
+  /* ================= 7. 导出 ================= */
+  btnExport.onclick = function () {
+    var html;
+    try { html = serializePrototype(); }
+    catch (error) { toast('生成原型 HTML 失败，导出未完成'); return; }
+    var blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    var a = document.createElement('a');
+    var url = URL.createObjectURL(blob);
+    a.href = url;
+    a.download = FILE_NAME.replace(/\.html$/, '') + '-' + new Date().toISOString().slice(0, 10) + '.html';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
+  };
+
+  /* ?edit=1 直链进编辑态，方便截图验收 */
+  if (location.search.indexOf('edit=1') >= 0) setEdit(true);
+
+  window.__shell = {
+    setInk: setInk, setEdit: setEdit, saveNow: saveNow,
+    marks: function () { return marks; },
+    editing: function () { return editing; }
+  };
+})();
+</script>
+
+<!-- ============================ 项目组件库（sync_kit.py 写入，勿手改） ============================ -->
+<!-- @project-kit:begin -->
+<script id="ue-project-kit">window.__PROJECT_KIT__ = [];</script>
+<!-- @project-kit:end -->
+
+<!-- ============================ 内核（勿手改，用 check_shell.py --rebuild 重灌） ============================ -->
+<script id="ue-kernel-js">
+/* @kernel-js:begin */
+/* ui-editor-kernel.js —— ui-editor 原型交互内核
+ * ---------------------------------------------------------------------------
+ * 三块能力，和 SKILL.md 的能力 2 / 7 / 8 一一对应：
+ *   1. 万物可拖（对齐吸附 + 网格落点 + Shift 锁轴 + 方向键微调）
+ *   2. 撤销 / 重做（反向操作栈，绝不整页快照）
+ *   3. 组件面板（颜色 / 图形 / Logo / 分区）
+ *
+ * 接法（原型是单文件，所以要内联）：
+ *   [style] …ui-editor-kernel.css 全文… [/style]
+ *   [script] …本文件全文… UIKit.mount(); [/script]
+ *   （写成方括号是因为内联进 HTML 时，注释里出现真的 script 闭合标签会把脚本截断）
+ *
+ * 不要改这个文件，参数走 UIKit.mount({snap:6, grid:4, …})。
+ * 自测：assets/selftest-drag.html / assets/selftest-comp.html
+ * ---------------------------------------------------------------------------
+ */
+(function (global) {
+  'use strict';
+
+  var VERSION = '1.0.0';
+
+  var CFG = {
+    threshold: 3,     // 起拖门槛（屏幕像素），小于这个不算拖
+    snap: 6,          // 吸附半径（屏幕像素）
+    grid: 4,          // 落点网格（布局像素）
+    maxUndo: 100,     // 撤销栈上限
+    smooth: 3,        // 跟手平滑取几帧
+    canvasSel: '.stage, #stage, .ue-stage',
+    canvasZoomMin: 0.12,
+    canvasZoomMax: 4,
+    exclude: '.phone, .desk, .stage, .toolbar, .ue-guide, .ue-coord, #ue-panel, .no-drag',
+    targetSel: '.phone, .desk',   // 「一个界面」的选择器；投屏/汇报页这类不是手机屏的，mount 时传 'section.slide' 之类覆盖
+    panelWidth: 288,
+    colors: ['#2563EB', '#16A34A', '#F59E0B', '#EF4444', '#111827',
+             '#6B7280', '#E5E7EB', '#FEF3C7', '#ECFDF5', '#EFF4FF']
+  };
+
+  /* =======================================================================
+     0. 小工具
+     ======================================================================= */
+  function $(s, r) { return (r || document).querySelector(s); }
+  function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
+  function num(v) { var n = parseFloat(v); return isNaN(n) ? 0 : n; }
+  function r1(v) { return Math.round(v * 10) / 10; }
+  function matches(el, sel) {
+    if (!el || el.nodeType !== 1 || !el.matches) return false;
+    try { return el.matches(sel); } catch (e) { return false; }
+  }
+  function on(el, ev, fn, cap) { el.addEventListener(ev, fn, !!cap); }
+
+  // 元素累计缩放（原型常给 .stage 加 transform:scale 做一屏放下）
+  function scaleOf(el) {
+    var r = el.getBoundingClientRect();
+    var w = el.offsetWidth || r.width;
+    if (!w) return 1;
+    var s = r.width / w;
+    return (s > 0.05 && s < 20) ? s : 1;
+  }
+
+  // 屏幕坐标 → 布局坐标
+  function toLayout(px, s) { return px / (s || 1); }
+
+  function nameOf(node) {
+    if (!node) return '?';
+    var host = node.closest ? node.closest(CFG.targetSel) : null;
+    if (host) {
+      if (host.dataset.screen) return host.dataset.screen;
+      var all = $$(CFG.targetSel);
+      var i = all.indexOf(host);
+      return host.classList.contains('desk') ? '桌面' : '第' + (i + 1) + '屏';
+    }
+    return '页面';
+  }
+
+  function whereIs(node) {
+    if (!node) return '?';
+    var parts = [nameOf(node)];
+    var view = node.closest ? node.closest('.view') : null;
+    if (view) parts.push(view.dataset.view || '视图');
+    var cls = (node.className ? String(node.className).split(' ') : []).filter(function (c) {
+      return c && c.indexOf('ue-') !== 0;
+    })[0] || node.tagName.toLowerCase();
+    parts.push(cls);
+    return parts.join(' · ');
+  }
+
+  function labelOf(node) {
+    var t = (node.textContent || '').replace(/\s+/g, ' ').trim();
+    if (t) return t.slice(0, 14);
+    if (node.dataset && node.dataset.comp) return node.dataset.comp;
+    return (node.tagName || '元素').toLowerCase();
+  }
+
+  /* =======================================================================
+     1. 撤销栈（反向操作，不是快照）
+     ======================================================================= */
+  var undoStack = [], redoStack = [], muted = 0;
+
+  function pushUndo(label, undoFn, redoFn) {
+    if (muted) return;
+    undoStack.push({ label: label, undo: undoFn, redo: redoFn });
+    if (undoStack.length > CFG.maxUndo) undoStack.shift();
+    redoStack.length = 0;
+  }
+
+  function undo() {
+    var a = undoStack.pop();
+    if (!a) { toast('没有可撤销的了'); return false; }
+    muted++;
+    try { if (a.undo) a.undo(); } finally { muted--; }
+    redoStack.push(a);
+    toast('撤销：' + a.label);
+    if (global.uiEditorOnChange) global.uiEditorOnChange();
+    return true;
+  }
+
+  function redo() {
+    var a = redoStack.pop();
+    if (!a) { toast('没有可重做的了'); return false; }
+    muted++;
+    try { if (a.redo) a.redo(); } finally { muted--; }
+    undoStack.push(a);
+    toast('重做：' + a.label);
+    if (global.uiEditorOnChange) global.uiEditorOnChange();
+    return true;
+  }
+
+  /* =======================================================================
+     2. 提示条
+     ======================================================================= */
+  var tipEl = null, tipTimer = null;
+  function toast(msg) {
+    if (!tipEl) {
+      tipEl = document.createElement('div');
+      tipEl.className = 'ue-tip';
+      document.body.appendChild(tipEl);
+    }
+    tipEl.textContent = msg;
+    tipEl.classList.add('on');
+    clearTimeout(tipTimer);
+    tipTimer = setTimeout(function () { tipEl.classList.remove('on'); }, 1800);
+  }
+
+  /* =======================================================================
+     3. 拖动引擎：万物可拖 + 吸附 + 网格 + 锁轴 + 微调
+     ======================================================================= */
+  var D = {
+    on: false,        // 「拖位置」模式
+    st: null,         // 当前手势状态
+    drags: [],        // 回传给 AI 的记录
+    gV: null, gH: null, coord: null
+  };
+
+  var HANDLES = ['nw', 'n', 'ne', 'w', 'e', 'sw', 's', 'se'];
+
+  function isDraggable(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (el.hasAttribute('data-nodrag')) return false;
+    if (el.closest && el.closest('.toolbar, .no-drag, #ue-panel, #ue-clip')) return false;   // 工具条不能拖
+    if (matches(el, '.ue-handle, .ue-guide, .ue-coord, .ue-area')) return false;
+    var cs = getComputedStyle(el);
+    if (cs.position === 'fixed') return false;
+    if (cs.display === 'inline' || cs.display === 'contents' || cs.display === 'none') return false;
+    if (cs.visibility === 'hidden' || cs.pointerEvents === 'none') return false;
+    var r = el.getBoundingClientRect();
+    return r.width >= 4 && r.height >= 4;
+  }
+
+  /* 从指针位置往下挖，拿最深的可拖元素。
+     用 elementsFromPoint 而不是 e.target：分区蒙层、对齐参考线都盖在上面，
+     靠 e.target 会永远命中蒙层，卡片就再也拖不动了。 */
+  function pickDragTarget(x, y, altKey) {
+    var stack = document.elementsFromPoint ? document.elementsFromPoint(x, y) : [];
+    for (var i = 0; i < stack.length; i++) {
+      var el = stack[i];
+      if (matches(el, '#ue-panel, .ue-handle')) return null;
+      if (el.closest && el.closest('.toolbar, .no-drag, #ue-clip')) return null;   // 点在工具条上不拖东西
+      if (matches(el, '.ue-zone, .ue-split, .ue-area, .ue-guide, .ue-coord')) continue; // 装饰层穿透
+      if (el === document.body || el === document.documentElement) return null;
+      if (matches(el, CFG.exclude)) return null;   // 撞到画布，别往上拖整屏
+      if (isDraggable(el)) {
+        if (altKey) {
+          var p = el.parentElement;
+          if (p && !matches(p, CFG.exclude) && isDraggable(p)) el = p;
+        }
+        return el;
+      }
+    }
+    return null;
+  }
+
+  // 量「没有 translate 时」的矩形；被拖元素自己不能带 transform（原型里也不会）
+  function baseRectOf(el) {
+    var prev = el.style.transform;
+    el.style.transform = 'none';
+    var r = el.getBoundingClientRect();
+    el.style.transform = prev;
+    return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+  }
+
+  /* 吸附计算：纯函数，方便自测
+     输入 base 矩形（屏幕坐标）、本次屏幕位移，返回需要补的屏幕位移 + 参考线坐标 */
+  function snapDelta(el, base, dxV, dyV, limit) {
+    limit = limit === undefined ? CFG.snap : limit;
+    var out = { adjX: 0, adjY: 0, lineV: null, lineH: null };
+    var par = el.parentElement;
+    if (!par) return out;
+
+    var cur = {
+      l: base.left + dxV, r: base.right + dxV,
+      t: base.top + dyV, b: base.bottom + dyV
+    };
+    cur.cx = (cur.l + cur.r) / 2;
+    cur.cy = (cur.t + cur.b) / 2;
+
+    var bestX = Infinity, bestY = Infinity, lineV = null, lineH = null;
+    var cands = [];
+
+    var pr = par.getBoundingClientRect();
+    cands.push({ l: pr.left, r: pr.right, cx: pr.left + pr.width / 2,
+                 t: pr.top, b: pr.bottom, cy: pr.top + pr.height / 2 });
+
+    for (var i = 0; i < par.children.length; i++) {
+      var n = par.children[i];
+      if (n === el || n.offsetParent === null) continue;
+      if (matches(n, '.ue-guide, .ue-coord, .ue-area, .ue-zone, .ue-split')) continue;
+      var r = n.getBoundingClientRect();
+      if (r.width < 1 || r.height < 1) continue;
+      cands.push({ l: r.left, r: r.right, cx: r.left + r.width / 2,
+                   t: r.top, b: r.bottom, cy: r.top + r.height / 2 });
+    }
+
+    for (var c = 0; c < cands.length; c++) {
+      var k = cands[c];
+      var xpairs = [[cur.l, k.l], [cur.r, k.r], [cur.cx, k.cx], [cur.l, k.r], [cur.r, k.l]];
+      for (var a = 0; a < xpairs.length; a++) {
+        var dx = xpairs[a][1] - xpairs[a][0];
+        if (Math.abs(dx) < Math.abs(bestX)) { bestX = dx; lineV = xpairs[a][1]; }
+      }
+      var ypairs = [[cur.t, k.t], [cur.b, k.b], [cur.cy, k.cy], [cur.t, k.b], [cur.b, k.t]];
+      for (var b2 = 0; b2 < ypairs.length; b2++) {
+        var dy = ypairs[b2][1] - ypairs[b2][0];
+        if (Math.abs(dy) < Math.abs(bestY)) { bestY = dy; lineH = ypairs[b2][1]; }
+      }
+    }
+
+    if (Math.abs(bestX) <= limit) { out.adjX = bestX; out.lineV = lineV; }
+    if (Math.abs(bestY) <= limit) { out.adjY = bestY; out.lineH = lineH; }
+    return out;
+  }
+
+  function gridSnap(v, g) { g = g || CFG.grid; return Math.round(v / g) * g; }
+
+  function axisLock(dx, dy) {
+    return Math.abs(dx) >= Math.abs(dy) ? [dx, 0] : [0, dy];
+  }
+
+  function ensureGuideEls() {
+    if (D.gV) return;
+    D.gV = document.createElement('div');
+    D.gV.className = 'ue-guide ue-guide-v';
+    D.gH = document.createElement('div');
+    D.gH.className = 'ue-guide ue-guide-h';
+    D.coord = document.createElement('div');
+    D.coord.className = 'ue-coord';
+    document.body.appendChild(D.gV);
+    document.body.appendChild(D.gH);
+    document.body.appendChild(D.coord);
+  }
+
+  function showGuides(snap, x, y, tx, ty) {
+    ensureGuideEls();
+    if (snap.lineV !== null && snap.lineV !== undefined) {
+      D.gV.style.left = snap.lineV + 'px';
+      D.gV.style.display = 'block';
+    } else D.gV.style.display = 'none';
+    if (snap.lineH !== null && snap.lineH !== undefined) {
+      D.gH.style.top = snap.lineH + 'px';
+      D.gH.style.display = 'block';
+    } else D.gH.style.display = 'none';
+    D.coord.textContent = 'x ' + r1(tx) + ' · y ' + r1(ty);
+    D.coord.style.left = (x + 14) + 'px';
+    D.coord.style.top = (y + 14) + 'px';
+    D.coord.style.display = 'block';
+  }
+
+  function hideGuides() {
+    if (!D.gV) return;
+    D.gV.style.display = 'none';
+    D.gH.style.display = 'none';
+    D.coord.style.display = 'none';
+  }
+
+  function applyTx(el) {
+    var tx = num(el.dataset.tx), ty = num(el.dataset.ty), k = num(el.dataset.scale || 1);
+    var parts = [];
+    if (tx || ty) parts.push('translate(' + tx + 'px,' + ty + 'px)');
+    if (k !== 1) parts.push('scale(' + k + ')');
+    el.style.transform = parts.join(' ');
+  }
+
+  function flashEl(el) {
+    el.classList.remove('ue-flash');
+    void el.offsetWidth;
+    el.classList.add('ue-flash');
+    setTimeout(function () { el.classList.remove('ue-flash'); }, 1900);
+  }
+
+  /* ---- 手势开始 ---- */
+  function onPointerDown(e) {
+    if (e.button !== undefined && e.button !== 0) return;
+    // 工具条 / 面板上按下：完全不接管，按钮该怎么点就怎么点
+    if (e.target.closest && e.target.closest('.toolbar, .no-drag, #ue-panel, #ue-clip')) return;
+
+    // 记住最后碰过哪一屏 —— 单屏模式进来时优先显示它
+    var touched = e.target.closest && e.target.closest(CFG.targetSel);
+    if (touched) ONE.last = touched;
+
+    // 框选模式：直接在界面上拉矩形
+    if (marquee) {
+      var m0 = marquee, r0 = m0.host.getBoundingClientRect();
+      m0.sx = Math.max(0, Math.min(m0.host.clientWidth, (e.clientX - r0.left) / m0.s));
+      m0.sy = Math.max(0, Math.min(m0.host.clientHeight, (e.clientY - r0.top) / m0.s));
+      m0.dragging = true;
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+
+    var handle = e.target.closest && e.target.closest('.ue-handle');
+    if (handle) { startResize(e, handle); return; }
+
+    var split = e.target.closest && e.target.closest('.ue-split');
+    if (split) { startSplitDrag(e, split); return; }
+
+    var el = pickDragTarget(e.clientX, e.clientY, e.altKey);
+    if (!el) return;
+
+    var isComp = matches(el, '.ue-comp') || matches(el, '[data-ue-moved]');
+    if (!D.on && !isComp) return;          // 拖位置没开时，只有先手动加的东西能拖
+
+    D.st = {
+      mode: 'move', el: el, sx: e.clientX, sy: e.clientY,
+      tx0: num(el.dataset.tx), ty0: num(el.dataset.ty),
+      s: scaleOf(el), moved: false, samples: [], base: null,
+      alt: !!e.altKey
+    };
+  }
+
+  /* ---- 移动 ---- */
+  function onPointerMove(e) {
+    if (KIT.picking) { pickHover(e); return; }
+    if (marquee && marquee.dragging) { moveMarquee(e); return; }
+    var st = D.st;
+    if (!st) return;
+
+    if (st.mode === 'resize') { moveResize(e, st); return; }
+    if (st.mode === 'split') { moveSplit(e, st); return; }
+
+    var dxS = e.clientX - st.sx, dyS = e.clientY - st.sy;
+
+    if (!st.moved) {
+      if (Math.sqrt(dxS * dxS + dyS * dyS) < CFG.threshold) return;
+      st.moved = true;
+      st.base = baseRectOf(st.el);
+      st.s = scaleOf(st.el);
+      st.samples = [[e.clientX, e.clientY]];
+      document.body.classList.add('ue-dragging');
+      if (global.__uiEditOn && global.__uiEditOn()) global.__uiEditOff();
+    }
+
+    st.samples.push([e.clientX, e.clientY]);
+    while (st.samples.length > CFG.smooth) st.samples.shift();
+    var ax = 0, ay = 0;
+    for (var i = 0; i < st.samples.length; i++) { ax += st.samples[i][0]; ay += st.samples[i][1]; }
+    ax /= st.samples.length; ay /= st.samples.length;
+
+    var dx = ax - st.sx, dy = ay - st.sy;
+    if (e.shiftKey) { var lk = axisLock(dx, dy); dx = lk[0]; dy = lk[1]; }
+
+    var sn = snapDelta(st.el, st.base, dx, dy);
+    var tx = st.tx0 + toLayout(dx + sn.adjX, st.s);
+    var ty = st.ty0 + toLayout(dy + sn.adjY, st.s);
+
+    st.el.dataset.tx = r1(tx);
+    st.el.dataset.ty = r1(ty);
+    applyTx(st.el);
+    showGuides(sn, e.clientX, e.clientY, tx, ty);
+  }
+
+  /* ---- 松手 ---- */
+  function onPointerUp() {
+    if (marquee) { endMarquee(); return; }
+    var st = D.st;
+    if (!st) return;
+    D.st = null;
+    document.body.classList.remove('ue-dragging');
+    hideGuides();
+
+    if (st.mode === 'resize') { endResize(st); return; }
+    if (st.mode === 'split') { endSplit(st); return; }
+    if (!st.moved) return;
+
+    suppressClick();
+
+    // 落点对齐网格：歪 1~3px 的偏从此消失
+    var tx = gridSnap(num(st.el.dataset.tx));
+    var ty = gridSnap(num(st.el.dataset.ty));
+    st.el.dataset.tx = tx;
+    st.el.dataset.ty = ty;
+    applyTx(st.el);
+    flashEl(st.el);
+    selectPart(st.el);
+
+    var rec = {
+      n: D.drags.length + 1,
+      label: labelOf(st.el),
+      where: whereIs(st.el),
+      from: [st.tx0, st.ty0],
+      to: [tx, ty]
+    };
+    D.drags.push(rec);
+
+    var el = st.el, tx0 = st.tx0, ty0 = st.ty0;
+    pushUndo('拖动 ' + rec.label, function () {
+      el.dataset.tx = tx0; el.dataset.ty = ty0; applyTx(el);
+      var i = D.drags.indexOf(rec); if (i >= 0) D.drags.splice(i, 1);
+    }, function () {
+      el.dataset.tx = tx; el.dataset.ty = ty; applyTx(el);
+      D.drags.push(rec);
+    });
+
+    if (global.uiEditorOnChange) global.uiEditorOnChange();
+  }
+
+  /* ---- Ctrl + 滚轮缩放画布；普通滚轮仍缩放选中元素 ---- */
+  var canvasZoomHandler = null, canvasZoomFrame = 0;
+  var canvasStyles = new Map();
+
+  function setCanvasZoomHandler(fn) {
+    canvasZoomHandler = typeof fn === 'function' ? fn : null;
+    return API;
+  }
+
+  function zoomDefaultCanvas(e, factor) {
+    var canvas = e.target.closest && e.target.closest(CFG.canvasSel);
+    if (!canvas) return false;
+    var before = canvas.getBoundingClientRect();
+    if (!before.width || !before.height) return false;
+    var old = num(getComputedStyle(canvas).zoom) || 1;
+    var next = Math.max(CFG.canvasZoomMin, Math.min(CFG.canvasZoomMax, old * factor));
+    next = Math.round(next * 1000000) / 1000000;
+    if (next === old) return true;
+    var x = (e.clientX - before.left) / before.width;
+    var y = (e.clientY - before.top) / before.height;
+    // 固定画布原布局宽度，防止 zoom 改变 flex 换行；原 transform 保持原样。
+    if (!canvasStyles.has(canvas)) canvasStyles.set(canvas, readInlineStyles(canvas, ['width', 'zoom']));
+    canvas.style.width = getComputedStyle(canvas).width;
+    canvas.style.zoom = next;
+    // 内层滚动区先补偿，越界时交给外层滚动区继续补偿。
+    for (var parent = canvas.parentElement; parent; parent = parent.parentElement) {
+      var root = parent === document.scrollingElement;
+      var cs = getComputedStyle(parent);
+      var after = canvas.getBoundingClientRect();
+      if (root || /auto|scroll|overlay/.test(cs.overflowX)) {
+        parent.scrollLeft += after.left + after.width * x - e.clientX;
+      }
+      if (root || /auto|scroll|overlay/.test(cs.overflowY)) {
+        parent.scrollTop += after.top + after.height * y - e.clientY;
+      }
+      if (root) break;
+    }
+    toast('画布 ' + Math.round(next * 100) + '%');
+    return true;
+  }
+
+  function onCanvasWheel(e) {
+    if (e.target.closest && e.target.closest('.toolbar, .no-drag, #ue-panel, #ue-clip')) return;
+    var delta = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? global.innerHeight : 1);
+    if (!isFinite(delta) || !delta) return;
+    var factor = Math.exp(-Math.max(-120, Math.min(120, delta)) * 0.0015);
+    var handled = canvasZoomHandler ? canvasZoomHandler({
+      factor: factor, clientX: e.clientX, clientY: e.clientY, event: e
+    }) === true : zoomDefaultCanvas(e, factor);
+    if (!handled) return;
+    e.preventDefault();
+    e.stopPropagation();
+    cancelAnimationFrame(canvasZoomFrame);
+    canvasZoomFrame = requestAnimationFrame(function () {
+      hideGuides();
+      if (M.node && document.body.contains(M.node)) paintBox(M.node);
+      global.dispatchEvent(new CustomEvent('ue:canvaszoom'));
+    });
+  }
+
+  var SCALE_MIN = 0.3, SCALE_MAX = 4, SCALE_STEP = 0.05;
+  var scaleRec = null, scaleTimer = null;
+
+  function pickScalable() {
+    if (M.node) {
+      if (document.body.contains(M.node)) return M.node;   // 搬按钮第一步选中的按钮
+      M.node = null;                                       // 节点已被删/换壳，别拿死引用去缩放
+    }
+    var sel = $('.ue-selected');
+    if (!sel) return null;
+    if (matches(sel, '.ue-zone, .ue-split, .ue-area, .ue-region')) return null;
+    return sel;
+  }
+
+  function onWheel(e) {
+    if (e.ctrlKey) { onCanvasWheel(e); return; }
+    var el = pickScalable();
+    if (!el) return;
+    e.preventDefault();                              // 只在这时候抢滚轮，其余照常滚页面
+
+    var k0 = num(el.dataset.scale || 1);
+    var step = e.deltaY < 0 ? SCALE_STEP : -SCALE_STEP;
+    if (e.shiftKey) step *= 4;                       // Shift + 滚轮 = 粗调
+    var k = Math.max(SCALE_MIN, Math.min(SCALE_MAX, Math.round((k0 + step) * 100) / 100));
+    if (k === k0) return;
+
+    el.dataset.scale = k;
+    applyTx(el);
+    if (M.node === el) paintBox(el);      // 搬按钮选中的那个，红框要跟着变大
+    toast('缩放 ' + Math.round(k * 100) + '%');
+
+    if (scaleRec && scaleRec.el === el) {
+      scaleRec.to = k;                               // 连着滚合并成一条撤销记录
+      clearTimeout(scaleTimer);
+    } else {
+      var rec = { el: el, from: k0, to: k };
+      scaleRec = rec;
+      pushUndo('缩放 ' + labelOf(el), function () {
+        rec.el.dataset.scale = rec.from; applyTx(rec.el);
+      }, function () {
+        rec.el.dataset.scale = rec.to; applyTx(rec.el);
+      });
+    }
+    scaleTimer = setTimeout(function () { scaleRec = null; }, 600);
+    if (global.uiEditorOnChange) global.uiEditorOnChange();
+  }
+
+  /* ---- 方向键微调 ---- */
+  var nudgeRec = null, nudgeTimer = null;
+
+  function nudge(el, dx, dy) {
+    var from = [num(el.dataset.tx), num(el.dataset.ty)];
+    var to = [from[0] + dx, from[1] + dy];
+    el.dataset.tx = to[0]; el.dataset.ty = to[1];
+    applyTx(el);
+
+    if (nudgeRec && nudgeRec.el === el) {
+      nudgeRec.to = to;                      // 连按合并成一条撤销记录
+      clearTimeout(nudgeTimer);
+    } else {
+      var rec = { el: el, from: from, to: to };
+      nudgeRec = rec;
+      pushUndo('微调 ' + labelOf(el), function () {
+        rec.el.dataset.tx = rec.from[0]; rec.el.dataset.ty = rec.from[1]; applyTx(rec.el);
+      }, function () {
+        rec.el.dataset.tx = rec.to[0]; rec.el.dataset.ty = rec.to[1]; applyTx(rec.el);
+      });
+    }
+    nudgeTimer = setTimeout(function () { nudgeRec = null; }, 450);
+  }
+
+  /* ---- 缩放（组件 8 个手柄） ---- */
+  function startResize(e, handle) {
+    var comp = handle.closest('.ue-comp');
+    if (!comp) return;
+    e.preventDefault();
+    e.stopPropagation();
+    D.st = {
+      mode: 'resize', el: comp, sx: e.clientX, sy: e.clientY,
+      dir: handle.dataset.h, s: scaleOf(comp),
+      g0: { l: comp.offsetLeft, t: comp.offsetTop, w: comp.offsetWidth, h: comp.offsetHeight },
+      moved: true
+    };
+    selectPart(comp);
+  }
+
+  function moveResize(e, st) {
+    var dx = toLayout(e.clientX - st.sx, st.s);
+    var dy = toLayout(e.clientY - st.sy, st.s);
+    var g0 = st.g0, dir = st.dir;
+    var l = g0.l, t = g0.t, w = g0.w, h = g0.h;
+
+    if (dir.indexOf('e') >= 0) w = Math.max(8, g0.w + dx);
+    if (dir.indexOf('w') >= 0) { w = Math.max(8, g0.w - dx); l = g0.l + (g0.w - w); }
+    if (dir.indexOf('s') >= 0) h = Math.max(6, g0.h + dy);
+    if (dir.indexOf('n') >= 0) { h = Math.max(6, g0.h - dy); t = g0.t + (g0.h - h); }
+
+    st.el.style.left = Math.round(l) + 'px';
+    st.el.style.top = Math.round(t) + 'px';
+    st.el.style.width = Math.round(w) + 'px';
+    st.el.style.height = Math.round(h) + 'px';
+  }
+
+  function endResize(st) {
+    suppressClick();
+    var el = st.el;
+    var g1 = { l: el.offsetLeft, t: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight };
+    var g0 = st.g0;
+    if (g0.w === g1.w && g0.h === g1.h && g0.l === g1.l && g0.t === g1.t) return;
+
+    function set(g) {
+      el.style.left = g.l + 'px'; el.style.top = g.t + 'px';
+      el.style.width = g.w + 'px'; el.style.height = g.h + 'px';
+    }
+    pushUndo('缩放组件', function () { set(g0); }, function () { set(g1); });
+  }
+
+  /* ---- 分区线拖动 ---- */
+  function startSplitDrag(e, split) {
+    e.preventDefault();
+    e.stopPropagation();
+    D.st = {
+      mode: 'split', el: split, sx: e.clientX, sy: e.clientY,
+      s: scaleOf(split), horizontal: split.dataset.dir === 'h',
+      p0: num(split.dataset.pos || 0)
+    };
+    selectPart(split);
+  }
+
+  function moveSplit(e, st) {
+    var host = st.el.parentElement;
+    if (!host) return;
+    var lim = st.horizontal ? host.clientHeight : host.clientWidth;
+    var d = st.horizontal ? (e.clientY - st.sy) / st.s : (e.clientX - st.sx) / st.s;
+    var p = Math.max(12, Math.min(lim - 12, st.p0 + d));
+    setSplitPos(st.el, p);
+  }
+
+  function endSplit(st) {
+    suppressClick();
+    var el = st.el, p0 = st.p0, p1 = num(el.dataset.pos || 0);
+    if (Math.abs(p1 - p0) < 1) return;
+    pushUndo('拖动分区线', function () { setSplitPos(el, p0); }, function () { setSplitPos(el, p1); });
+  }
+
+  function setSplitPos(split, pos) {
+    split.dataset.pos = Math.round(pos);
+    var horizontal = split.dataset.dir === 'h';
+    if (horizontal) split.style.top = Math.round(pos) + 'px';
+    else split.style.left = Math.round(pos) + 'px';
+    rebuildZones(split.parentElement);
+  }
+
+  /* 由「所有线」推导区域块：m 条横线 + n 条竖线 → (m+1)×(n+1) 块。
+     这样九宫格、十字、单线全都走同一套逻辑，拖任意一条线所有块自动重算。 */
+  function rebuildZones(host) {
+    if (!host) return;
+    var olds = $$('.ue-zone:not(.ue-free)', host);
+    // 保留各自颜色，按网格序号搬过去
+    var colors = {};
+    olds.forEach(function (z) { if (z.style.backgroundColor) colors[z.dataset.zone] = z.style.backgroundColor; });
+    olds.forEach(function (z) { if (z.parentNode) z.parentNode.removeChild(z); });
+
+    var lines = $$('.ue-split', host);
+    if (!lines.length) return;
+
+    var H = host.clientHeight, W = host.clientWidth;
+    var ys = [0], xs = [0];
+    lines.forEach(function (l) {
+      if (l.dataset.dir === 'h') ys.push(Math.min(H, Math.max(0, num(l.dataset.pos))));
+      else xs.push(Math.min(W, Math.max(0, num(l.dataset.pos))));
+    });
+    ys.push(H); xs.push(W);
+    ys.sort(function (a, b) { return a - b; });
+    xs.sort(function (a, b) { return a - b; });
+
+    for (var i = 0; i < ys.length - 1; i++) {
+      for (var j = 0; j < xs.length - 1; j++) {
+        var key = (i + 1) + '-' + (j + 1);
+        var z = document.createElement('div');
+        z.className = 'ue-zone';
+        z.dataset.zone = key;
+        z.style.top = ys[i] + 'px';
+        z.style.height = (ys[i + 1] - ys[i]) + 'px';
+        z.style.left = xs[j] + 'px';
+        z.style.width = (xs[j + 1] - xs[j]) + 'px';
+        if (colors[key]) z.style.backgroundColor = colors[key];
+        host.appendChild(z);
+      }
+    }
+  }
+
+  /* =======================================================================
+     3.5 搬按钮：点按钮 → 切界面 → 点落点，连功能一起搬
+     （移动同一个节点，不是复制，监听器跟着走）
+     ======================================================================= */
+  var M = { on: false, stage: 0, node: null, moves: [], box: null };
+
+  var MOVE_CONTAINERS = '.row, .btn-group, .list, .card, .body, .nav, .tabbar, .d-card, .desk, .view';
+
+  function setMove(v) {
+    M.on = !!v;
+    M.stage = M.on ? 1 : 0;
+    M.node = null;
+    document.body.classList.toggle('ue-move-on', M.on);
+    suppressUntil = 0;          // 清掉上一次拖动残留的点击抑制，否则第一次点按钮会被吞
+    hideSelBox();
+    if (M.on) {
+      if (D.on) setDrag(false);
+      if (P.open) closePanel();
+      openClipBar();
+      toast('第一步：点你要搬的按钮；按 Ctrl+X 可以先剪到剪贴板');
+    } else {
+      closeClipBar();                    // 只收起面板，剪贴板里的东西留着
+      if (CLIP.items.length) {
+        toast('已退出搬按钮；剪贴板还有 ' + CLIP.items.length + ' 个，下次打开还在');
+      } else {
+        toast('已退出搬按钮');
+      }
+    }
+    if (typeof global.uiEditorOnModeChange === 'function') {
+      global.uiEditorOnModeChange({ move: M.on, stage: M.stage, drag: D.on, panel: P.open });
+    }
+  }
+
+  function hideSelBox() {
+    if (M.box) M.box.style.display = 'none';
+  }
+
+  function paintBox(node) {
+    if (!M.box || !node) return;
+    var r = node.getBoundingClientRect();
+    M.box.style.left = (r.left - 3) + 'px';
+    M.box.style.top = (r.top - 3) + 'px';
+    M.box.style.width = (r.width + 6) + 'px';
+    M.box.style.height = (r.height + 6) + 'px';
+    M.box.style.display = 'block';
+  }
+
+  function markNode(node) {
+    if (!M.box) {
+      M.box = document.createElement('div');
+      M.box.className = 'ue-selbox';
+      document.body.appendChild(M.box);
+    }
+    paintBox(node);
+    // 关面板 / 退出编辑会让布局重排一次，下一帧再校一遍位置
+    requestAnimationFrame(function () { if (M.node === node) paintBox(node); });
+  }
+
+  function pickSpot(x, y) {
+    var under = document.elementFromPoint(x, y);
+    if (!under) return null;
+    var box = under.closest(MOVE_CONTAINERS);
+    if (!box) return null;
+    if (box === M.node || (M.node && M.node.contains(box))) return null;
+    if (matches(box, '.ue-zone, .ue-split, .ue-comp, .ue-region')) return null;
+
+    var kids = Array.prototype.filter.call(box.children, function (n) {
+      return n !== M.node && n.offsetParent !== null &&
+             !matches(n, '.ue-zone, .ue-split, .ue-comp, .ue-region, .ue-area, .ue-handles');
+    });
+    var horizontal = (getComputedStyle(box).flexDirection || '').indexOf('row') === 0;
+    var best = null, bestD = 1e9, before = false;
+    kids.forEach(function (n) {
+      var r = n.getBoundingClientRect();
+      var cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      var d = horizontal ? Math.abs(x - cx) : Math.abs(y - cy);
+      if (d < bestD) { bestD = d; best = n; before = horizontal ? x < cx : y < cy; }
+    });
+    return { box: box, ref: best, before: before };
+  }
+
+  // 搬过去之前先把尺寸钉死，免得换个容器就变形
+  function lockSize(node) {
+    if (node.tagName === 'SVG' || node.ownerSVGElement) return;
+    if (node.dataset.ueLocked) return;
+    var cs = getComputedStyle(node);
+    var w = node.offsetWidth, h = node.offsetHeight;
+    node.dataset.w = w;
+    node.dataset.h = h;
+    node.style.boxSizing = 'border-box';
+    node.style.width = w + 'px';
+    node.style.height = h + 'px';
+    node.style.minWidth = w + 'px';
+    node.style.flex = '0 0 auto';
+    node.style.fontSize = cs.fontSize;
+    node.style.padding = cs.padding;
+    node.style.borderRadius = cs.borderRadius;
+    if (cs.display === 'inline') node.style.display = 'inline-block';
+    node.dataset.ueLocked = '1';
+    node.dataset.ueMoved = '1';
+  }
+
+  /* 点哪放哪：找不到现成容器就在最近的界面里绝对定位到点击点 */
+  /* 找最近的「已经定位好」的祖先。绝不改任何容器的 position ——
+     一改，容器里的 absolute 子元素会当场改参考系，其他组件整体跳位。 */
+  function nearestPositioned(el) {
+    var n = el;
+    while (n && n !== document.body && n !== document.documentElement) {
+      var cs = getComputedStyle(n);
+      if (cs.position !== 'static') return n;
+      n = n.parentElement;
+    }
+    return document.body;
+  }
+
+  function freeSpot(x, y) {
+    var under = document.elementFromPoint(x, y);
+    if (!under) return null;
+    var host = nearestPositioned(under);
+    var r = host.getBoundingClientRect();
+    var s = scaleOf(host) || 1;
+    return { box: host, free: true, x: (x - r.left) / s, y: (y - r.top) / s };
+  }
+
+  function commitMove(spot) {
+    var node = M.node;
+    if (!node || node.contains(spot.box)) return;
+
+    var idx = CLIP.activeIdx;
+    var item = idx >= 0 ? CLIP.items[idx] : null;
+    if (item && item.node !== node) item = null;
+    var isCopy = !!(item && item.ghost);
+
+    var from = null;
+    if (node.parentNode) from = { parent: node.parentNode, next: node.nextSibling };
+    else if (item && item.from) from = item.from;
+    if (!from && !isCopy) { toast('找不到这个按钮原来的位置'); return; }
+
+    var slot = item && item.slot;
+    if (!item && from && (spot.free || spot.box !== from.parent)) {
+      var position = getComputedStyle(node).position;
+      if (position !== 'absolute' && position !== 'fixed') slot = makeMoveSlot(node, false);
+    }
+    lockSize(node);
+
+    var fromName = from ? whereIs(from.parent) : '剪贴板';
+    var prevStyles = readInlineStyles(node, ['position', 'left', 'top', 'transform']);
+    var prevTx = node.getAttribute('data-tx');
+    var prevTy = node.getAttribute('data-ty');
+    place();
+
+    var rec = {
+      n: M.moves.length + 1,
+      act: node.dataset.act || '',
+      label: labelOf(node),
+      from: fromName,
+      to: whereIs(node.parentNode)
+    };
+    M.moves.push(rec);
+    flashEl(node);
+    hideSelBox();
+    M.node = null;
+    M.stage = 1;
+
+    // 放下即出库：剪贴板里那一条消失
+    if (item) {
+      CLIP.items.splice(idx, 1);
+      CLIP.activeIdx = -1;
+      renderClip();
+      toast('已放下（' + item.label + '），剪贴板里那条已用掉');
+    } else {
+      toast('已放到 ' + rec.to);
+    }
+
+    function place() {
+      if (slot) {
+        if (!slot.parentNode && node.parentNode === from.parent) from.parent.insertBefore(slot, node);
+        setMoveSlotState(slot, false);
+      }
+      if (spot.free) {
+        node.style.position = 'absolute';
+        node.style.transform = '';
+        delete node.dataset.tx;
+        delete node.dataset.ty;
+        // 点击点是按钮左上角。
+        node.style.left = Math.max(0, Math.round(spot.x)) + 'px';
+        node.style.top = Math.max(0, Math.round(spot.y)) + 'px';
+      }
+      var next = spot.ref && (spot.before ? spot.ref : spot.ref.nextSibling);
+      spot.box.insertBefore(node, next && next.parentNode === spot.box ? next : null);
+    }
+
+    pushUndo('搬按钮 ' + rec.label,
+      function () {
+        restoreInlineStyles(node, prevStyles);
+        if (prevTx === null) node.removeAttribute('data-tx'); else node.setAttribute('data-tx', prevTx);
+        if (prevTy === null) node.removeAttribute('data-ty'); else node.setAttribute('data-ty', prevTy);
+        if (item) {
+          if (slot) setMoveSlotState(slot, true);
+          if (node.parentNode) node.parentNode.removeChild(node);
+        } else if (slot && slot.parentNode === from.parent) {
+          from.parent.replaceChild(node, slot);
+        } else {
+          from.parent.insertBefore(node, from.next && from.next.parentNode === from.parent ? from.next : null);
+        }
+        var mi = M.moves.indexOf(rec); if (mi >= 0) M.moves.splice(mi, 1);
+        if (item) { CLIP.items.splice(Math.min(idx, CLIP.items.length), 0, item); renderClip(); }
+        flashEl(node);
+      },
+      function () {
+        place();
+        M.moves.push(rec);
+        if (item) {
+          var k = CLIP.items.indexOf(item);
+          if (k >= 0) { CLIP.items.splice(k, 1); CLIP.activeIdx = -1; renderClip(); }
+        }
+      });
+
+    if (global.uiEditorOnChange) global.uiEditorOnChange();
+  }
+
+  /* ---- 剪贴板：Ctrl+X 剪下来，点条目再点位置放下 ---- */
+  var CLIP = { items: [], el: null, activeIdx: -1 };
+
+  function ensureClipBar() {
+    if (CLIP.el) return CLIP.el;
+    var bar = document.createElement('div');
+    bar.id = 'ue-clip';
+    bar.innerHTML =
+      '<div class="ue-clip-hd"><span>剪贴板</span>' +
+        '<span class="ue-clip-hd-r"><em>0</em><i data-reset="1" title="全部放回原位并清空">归位</i></span></div>' +
+      '<div class="ue-clip-tip">点界面上的按钮按 <b>Ctrl+X</b> 剪；选中条目按 <b>Ctrl+C</b> 复制</div>' +
+      '<div class="ue-clip-list"></div>';
+    document.body.appendChild(bar);
+    bar.addEventListener('click', function (e) {
+      if (e.target.closest('[data-reset]')) { e.stopPropagation(); flushClip(); return; }
+      var del = e.target.closest('[data-del]');
+      if (del) { e.stopPropagation(); removeClipItem(num(del.dataset.del)); return; }
+      var item = e.target.closest('.ue-clip-item');
+      if (!item) return;
+      e.stopPropagation();
+      pickClipItem(num(item.dataset.idx));
+    });
+    CLIP.el = bar;
+    return bar;
+  }
+
+  function renderClip() {
+    var bar = ensureClipBar();
+    var list = bar.querySelector('.ue-clip-list');
+    var cnt = bar.querySelector('.ue-clip-hd em');
+    if (cnt) cnt.textContent = CLIP.items.length;
+    list.innerHTML = '';
+    if (!CLIP.items.length) {
+      var em0 = document.createElement('div');
+      em0.className = 'ue-clip-empty';
+      em0.innerHTML = '还没有东西<br>点界面上的按钮，按 Ctrl+X 剪下来';
+      list.appendChild(em0);
+      return;
+    }
+    CLIP.items.forEach(function (it, i) {
+      var d = document.createElement('div');
+      d.className = 'ue-clip-item' + (i === CLIP.activeIdx ? ' on' : '');
+      d.dataset.idx = i;
+      var nm = document.createElement('div');
+      nm.className = 'nm';
+      var b = document.createElement('b');
+      b.textContent = it.label;
+      var em = document.createElement('em');
+      em.textContent = it.w + '×' + it.h + (it.ghost ? ' · 副本' : '');
+      nm.appendChild(b); nm.appendChild(em);
+      var x = document.createElement('i');
+      x.dataset.del = i;
+      x.textContent = '×';
+      d.appendChild(nm); d.appendChild(x);
+      list.appendChild(d);
+    });
+  }
+
+  /* Ctrl+C：复制一份同样的条目（DOM 克隆，样式尺寸全带） */
+  function duplicateClip(i) {
+    var src = CLIP.items[i];
+    if (!src) return null;
+    var copy = src.node.cloneNode(true);
+    copy.removeAttribute('id');
+    Array.prototype.forEach.call(copy.querySelectorAll('[id]'), function (n) { n.removeAttribute('id'); });
+    Array.prototype.forEach.call(copy.querySelectorAll('.ue-handles'), function (n) {
+      if (n.parentNode) n.parentNode.removeChild(n);
+    });
+    copy.removeAttribute('data-ue-slot');
+    copy.dataset.ueMoved = '1';
+    copy.style.width = src.w + 'px';
+    copy.style.height = src.h + 'px';
+    var item = { node: copy, from: null, label: src.label, w: src.w, h: src.h, ghost: true, slot: null };
+    CLIP.items.splice(i + 1, 0, item);
+    CLIP.activeIdx = i + 1;
+    M.node = copy;
+    M.stage = 2;
+    renderClip();
+    toast('复制了一份「' + src.label + '」，点哪放哪');
+    return item;
+  }
+
+  function openClipBar() {
+    ensureClipBar().classList.add('on');
+    document.body.classList.add('ue-clip-on');
+    renderClip();
+  }
+
+  function closeClipBar() {
+    if (CLIP.el) CLIP.el.classList.remove('on');
+    document.body.classList.remove('ue-clip-on');
+  }
+
+  function setMoveSlotState(slot, pending) {
+    if (pending) {
+      slot.setAttribute('data-ue-slot', '1');
+      slot.removeAttribute('data-ue-ghost');
+    } else {
+      slot.setAttribute('data-ue-ghost', '1');
+      slot.removeAttribute('data-ue-slot');
+    }
+    slot.style.setProperty('visibility', pending ? 'visible' : 'hidden', 'important');
+  }
+
+  function makeMoveSlot(node, pending) {
+    var slot = node.cloneNode(true);
+    var originalStyle = getComputedStyle(node);
+    // 保留原来的流式布局样式。用边框盒尺寸补足只通过 ID/操作标识命中的规则。
+    ['display', 'position', 'box-sizing', 'width', 'height', 'min-width', 'min-height',
+     'max-width', 'max-height', 'margin', 'padding', 'border-width', 'border-style',
+     'flex', 'order', 'align-self', 'justify-self', 'grid-area',
+     'top', 'right', 'bottom', 'left'].forEach(function (property) {
+      slot.style.setProperty(property, originalStyle.getPropertyValue(property));
+    });
+    if (originalStyle.display === 'inline') {
+      slot.style.display = 'inline-block';
+      slot.style.boxSizing = 'border-box';
+      slot.style.width = node.offsetWidth + 'px';
+      slot.style.height = node.offsetHeight + 'px';
+    }
+    if (originalStyle.position === 'static') slot.style.position = 'relative';
+    [slot].concat($$('[id], [data-act], [data-handler], [data-ue-moved]', slot)).forEach(function (el) {
+      ['id', 'data-act', 'data-handler', 'data-ue-moved'].forEach(function (name) { el.removeAttribute(name); });
+    });
+    $$('.ue-handles', slot).forEach(function (handle) { handle.remove(); });
+    slot.setAttribute('inert', '');
+    slot.setAttribute('aria-hidden', 'true');
+    slot.style.pointerEvents = 'none';
+    setMoveSlotState(slot, pending);
+    return slot;
+  }
+
+  /* Ctrl+X：把当前选中的按钮摘下来收进剪贴板 */
+  function cutSelected() {
+    var node = M.node;
+    if (!node || !node.parentNode) { toast('先点一个按钮，再按 Ctrl+X'); return false; }
+    var from = { parent: node.parentNode, next: node.nextSibling };
+    var slot = makeMoveSlot(node, true);
+    lockSize(node);
+    var item = {
+      node: node, from: from, label: labelOf(node),
+      w: node.offsetWidth, h: node.offsetHeight, slot: slot
+    };
+    from.parent.replaceChild(slot, node);
+    CLIP.items.push(item);
+    CLIP.activeIdx = CLIP.items.length - 1;
+    M.node = null;
+    M.stage = 3;
+    hideSelBox();
+    renderClip();
+    toast('已剪到剪贴板，点条目再点位置放下');
+    pushUndo('剪切 ' + item.label, function () {
+      restoreClipItem(item);
+      var i = CLIP.items.indexOf(item); if (i >= 0) CLIP.items.splice(i, 1);
+      renderClip();
+    }, function () {
+      if (node.parentNode) node.parentNode.replaceChild(item.slot, node);
+      CLIP.items.push(item); renderClip();
+    });
+    if (global.uiEditorOnChange) global.uiEditorOnChange();
+    return true;
+  }
+
+  function pickClipItem(i) {
+    var it = CLIP.items[i];
+    if (!it) return;
+    CLIP.activeIdx = i;
+    M.node = it.node;
+    M.stage = 2;
+    if (it.node.parentNode) markNode(it.node); else hideSelBox();
+    renderClip();
+    toast('点哪放哪，直接点位置');
+  }
+
+  function removeClipItem(i) {
+    var it = CLIP.items[i];
+    if (!it) return;
+    restoreClipItem(it);
+    CLIP.items.splice(i, 1);
+    CLIP.activeIdx = -1;
+    if (M.node === it.node) { M.node = null; M.stage = 1; hideSelBox(); }
+    renderClip();
+    toast('已移出剪贴板');
+  }
+
+  /* 保存 / 导出前调用：把隐形占位清掉，否则快照里带着空壳 */
+  function cleanSlots() {
+    $$('[data-ue-slot], [data-ue-ghost]').forEach(function (n) {
+      if (n.parentNode) n.parentNode.removeChild(n);
+    });
+  }
+
+  function restoreClipItem(item) {
+    if (item.node.parentNode || !item.from) return;
+    if (item.slot && item.slot.parentNode) item.slot.parentNode.replaceChild(item.node, item.slot);
+    else {
+      var parent = item.from.parent, next = item.from.next;
+      parent.insertBefore(item.node, next && next.parentNode === parent ? next : null);
+    }
+  }
+
+  function flushClip() {
+    CLIP.items.forEach(restoreClipItem);
+    CLIP.items = [];
+    CLIP.activeIdx = -1;
+    M.node = null;
+    renderClip();
+    closeClipBar();
+  }
+
+  /* ---- 点一下就拖时的 click 抑制 ---- */
+  var suppressUntil = 0;
+  function suppressClick() { suppressUntil = Date.now() + 320; }
+  function clickSuppressed() { return Date.now() < suppressUntil; }
+
+  /* =======================================================================
+     4. 组件面板
+     ======================================================================= */
+  var P = {
+    open: false,
+    target: null,     // 选中的界面
+    area: null,       // 该界面里自动识别出的整体区域
+    part: null,       // 选中的具体对象（组件 / 分区线 / 区域块 / 部位）
+    region: null,     // 部位信息 {el, prop, kind, slice}
+    edits: [],
+    areaEl: null,
+    lineStyle: 'dashed',
+    lineColor: '#16A34A'
+  };
+
+  /* =======================================================================
+     4b. 组件库：拾取 / 扫描 / 项目组件库
+     ======================================================================= */
+  var KIT = {
+    key: '',
+    picked: [],       // 拾取来的（手点）
+    scanned: [],      // 扫描来的（同结构 ≥3 次）
+    project: [],      // 项目组件库（页面里的 window.__PROJECT_KIT__）
+    picking: false,
+    hoverEl: null
+  };
+  var KIT_MAX = 24;
+
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function uid(prefix) {
+    return prefix + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+  }
+
+  function kitKey() {
+    return 'ue-kit::' + (location.pathname || '') + '::' + (document.title || '');
+  }
+
+  function loadKit() {
+    KIT.key = kitKey();
+    KIT.project = (global.__PROJECT_KIT__ || []).slice();
+    try {
+      var raw = global.localStorage && localStorage.getItem(KIT.key);
+      if (raw) {
+        var o = JSON.parse(raw);
+        KIT.picked = o.picked || [];
+        KIT.scanned = o.scanned || [];
+      }
+    } catch (e) { /* 隐私模式或 file:// 限制，忽略 */ }
+  }
+
+  function saveKit() {
+    try {
+      if (global.localStorage) {
+        localStorage.setItem(KIT.key, JSON.stringify({ picked: KIT.picked, scanned: KIT.scanned }));
+      }
+    } catch (e) {}
+  }
+
+  function findKit(id) {
+    var all = KIT.picked.concat(KIT.scanned, KIT.project);
+    for (var i = 0; i < all.length; i++) if (all[i].id === id) return all[i];
+    return null;
+  }
+
+  function removeKit(id) {
+    ['picked', 'scanned'].forEach(function (k) {
+      KIT[k] = KIT[k].filter(function (t) { return t.id !== id; });
+    });
+    saveKit();
+    refreshKit();
+  }
+
+  function labelOfNode(n) {
+    var t = (n.textContent || '').replace(/\s+/g, ' ').trim();
+    if (t) return t.slice(0, 9);
+    var cls = String(n.className || '').split(' ').filter(function (x) {
+      return x && x.indexOf('ue-') !== 0;
+    })[0];
+    return cls || n.tagName.toLowerCase();
+  }
+
+  /* 抓成模板：清掉我们自己的临时标记，只留结构 + inline 样式 */
+  function captureNode(n) {
+    if (!n || !n.cloneNode || n.nodeType !== 1) return null;
+    if (matches(n, '#ue-panel, .toolbar, .ue-handles')) return null;
+    var c = n.cloneNode(true);
+    c.classList.remove('ue-selected', 'ue-pick-hover', 'ue-flash');
+    $$('.ue-handles', c).forEach(function (h) { if (h.parentNode) h.parentNode.removeChild(h); });
+    c.removeAttribute('contenteditable');
+    c.removeAttribute('data-ue-moved');
+    if (c.getAttribute('style') === '') c.removeAttribute('style');
+    return {
+      id: uid('k'),
+      name: labelOfNode(n),
+      html: c.outerHTML,
+      w: n.offsetWidth || 96,
+      h: n.offsetHeight || 34,
+      src: 'picked'
+    };
+  }
+
+  /* 剪贴板式插入：克隆体落地，data-act 自动改名，绝不和原件抢标识 */
+  function addTemplate(tpl) {
+    if (!tpl || !tpl.html) return null;
+    if (!P.target) { toast('先点一下要放进去的界面'); return null; }
+    var host = P.area || P.target;
+    if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
+
+    var box = document.createElement('div');
+    box.innerHTML = tpl.html;
+    var node = box.firstElementChild;
+    if (!node) return null;
+
+    var acts = [];
+    if (matches(node, '[data-act]')) acts.push(node);
+    $$('[data-act]', node).forEach(function (a) { acts.push(a); });
+    acts.forEach(function (a) {
+      var base = a.dataset.act || 'item';
+      var i = 1, cand;
+      do { cand = base + '-copy' + i; i++; } while (document.querySelector('[data-act="' + cand + '"]'));
+      a.dataset.actOrigin = base;
+      a.dataset.act = cand;
+    });
+
+    var w = num(tpl.w) || node.offsetWidth || 96;
+    var h = num(tpl.h) || node.offsetHeight || 34;
+    node.style.position = 'absolute';
+    node.style.margin = '0';
+    node.style.left = Math.round((host.clientWidth - w) / 2) + 'px';
+    node.style.top = Math.round((host.clientHeight - h) / 2) + 'px';
+    node.style.width = w + 'px';
+    node.style.flex = '0 0 auto';
+    node.classList.add('ue-tpl');
+    node.dataset.ueTpl = tpl.id;
+
+    host.appendChild(node);
+    flashEl(node);
+    pushUndo('插入「' + tpl.name + '」',
+      function () { if (node.parentNode) node.parentNode.removeChild(node); },
+      function () { host.appendChild(node); });
+    if (global.uiEditorOnChange) global.uiEditorOnChange();
+    toast(acts.length
+      ? '已插入，data-act 改成 ' + acts[0].dataset.act + '（避免和原件抢）'
+      : '已插入「' + tpl.name + '」');
+    return node;
+  }
+
+  /* ---- 拾取模式 ---- */
+  function startPick() {
+    if (KIT.picking) { stopPick(); return; }
+    KIT.picking = true;
+    document.body.classList.add('ue-pick-on');
+    setDrag(false);
+    setMove(false);
+    toast('拾取模式：点页面上任意按钮 / 卡片收进「已有组件」，Esc 退出');
+  }
+
+  function stopPick() {
+    KIT.picking = false;
+    document.body.classList.remove('ue-pick-on');
+    if (KIT.hoverEl) { KIT.hoverEl.classList.remove('ue-pick-hover'); KIT.hoverEl = null; }
+    $$('.ue-pick-hover').forEach(function (n) { n.classList.remove('ue-pick-hover'); });
+  }
+
+  function pickHover(e) {
+    if (!KIT.picking) return;
+    var t = e.target;
+    if (!t || t.nodeType !== 1) return;
+    if (t.closest && t.closest('#ue-panel, #ue-clip, .toolbar, .no-drag')) {
+      if (KIT.hoverEl) { KIT.hoverEl.classList.remove('ue-pick-hover'); KIT.hoverEl = null; }
+      return;
+    }
+    if (t === KIT.hoverEl) return;
+    if (KIT.hoverEl) KIT.hoverEl.classList.remove('ue-pick-hover');
+    KIT.hoverEl = t;
+    t.classList.add('ue-pick-hover');
+  }
+
+  function doPick(node) {
+    var tpl = captureNode(node);
+    if (!tpl) return;
+    KIT.picked.unshift(tpl);
+    if (KIT.picked.length > KIT_MAX) KIT.picked = KIT.picked.slice(0, KIT_MAX);
+    saveKit();
+    refreshKit();
+    stopPick();
+    toast('收进「已有组件」：' + tpl.name + '（' + tpl.w + '×' + tpl.h + '）');
+  }
+
+  /* ---- 自动扫描：同结构（标签 + 类名 + 尺寸）出现 ≥3 次才收 ---- */
+  function scanComponents() {
+    var SEL = '.btn, .card, .chip, .tag, .badge, .input, .ipt, .tbox, .nav, .tabbar, [data-act]';
+    var map = {}, order = [];
+    $$(SEL).forEach(function (el) {
+      if (el.closest('#ue-panel, #ue-clip, .toolbar, .no-drag, .ue-comp, .ue-zone, .ue-split, .ue-handles')) return;
+      if (!el.offsetWidth && !el.offsetHeight) return;
+      var sig = el.tagName + '|' + String(el.className || '').trim() + '|' +
+                el.offsetWidth + 'x' + el.offsetHeight;
+      if (!map[sig]) { map[sig] = { n: 0, el: el }; order.push(sig); }
+      map[sig].n++;
+    });
+
+    var out = [];
+    order.forEach(function (sig) {
+      var o = map[sig];
+      if (o.n < 3) return;
+      var tpl = captureNode(o.el);
+      if (!tpl) return;
+      tpl.src = 'scan';
+      tpl.count = o.n;
+      tpl.name = tpl.name + ' ×' + o.n;
+      out.push(tpl);
+    });
+    out.sort(function (a, b) { return b.count - a.count; });
+    KIT.scanned = out.slice(0, 12);
+    saveKit();
+    refreshKit();
+    toast(KIT.scanned.length
+      ? '扫到 ' + KIT.scanned.length + ' 个可复用组件（同结构 ≥3 次）'
+      : '没扫到重复结构。这个页面每个块都不一样，用「拾取」手点更准');
+    return KIT.scanned;
+  }
+
+  /* 面板缩略图：把组件按比例缩到 116×34 的框里，看一眼就知道是哪个 */
+  var KIT_THUMB_W = 116, KIT_THUMB_H = 34;
+
+  function sanitizeTpl(html) {
+    var box = document.createElement('div');
+    box.innerHTML = html;
+    $$('[id]', box).forEach(function (n) { n.removeAttribute('id'); });
+    $$('[contenteditable]', box).forEach(function (n) { n.removeAttribute('contenteditable'); });
+    $$('[data-act]', box).forEach(function (n) { n.removeAttribute('data-act'); });
+    $$('a', box).forEach(function (n) { n.removeAttribute('href'); });
+    $$('button, input, select, textarea', box).forEach(function (n) { n.setAttribute('tabindex', '-1'); });
+    return box.innerHTML;
+  }
+
+  function thumbHTML(t) {
+    var w = num(t.w) || 100, h = num(t.h) || 40;
+    var k = Math.min(KIT_THUMB_W / w, KIT_THUMB_H / h, 1);
+    var sw = Math.max(8, Math.round(w * k)), sh = Math.max(8, Math.round(h * k));
+    var inner = String(t.html || '').trim();
+    if (!inner) {
+      return '<div class="ue-kit-thumb" style="width:' + sw + 'px;height:' + sh + 'px"></div>';
+    }
+    return '<div class="ue-kit-thumb" style="width:' + sw + 'px;height:' + sh + 'px">' +
+           '<div class="ue-kit-thumb-in" style="transform:scale(' + k.toFixed(3) + ')">' +
+           sanitizeTpl(inner) + '</div></div>';
+  }
+
+  function kitItemsHTML(list, empty) {
+    if (!list || !list.length) return '<p class="ue-kit-empty">' + esc(empty) + '</p>';
+    return list.map(function (t) {
+      return '<div class="ue-item ue-kit-item" data-kit="' + t.id + '" title="' +
+             esc(t.name + '  ' + (t.w || '?') + '×' + (t.h || '?') + '\n' + (t.html || '').slice(0, 200)) + '">' +
+             thumbHTML(t) +
+             '<b class="ue-kit-name">' + esc(t.name) + '</b>' +
+             '<i class="ue-kit-del" data-kitdel="' + t.id + '">✕</i></div>';
+    }).join('');
+  }
+
+  function refreshKit() {
+    if (!panelEl) return;
+    var a = $('#ue-kit-picked', panelEl);
+    if (a) a.innerHTML = kitItemsHTML(KIT.picked.concat(KIT.scanned),
+      '还没有。点「拾取页面元素」把现成按钮收进来，或点「扫描本页」自动找重复结构。');
+    var b = $('#ue-kit-proj', panelEl);
+    if (b) b.innerHTML = kitItemsHTML(KIT.project,
+      '没接入项目组件库。在页面底部写 window.__PROJECT_KIT__ = [{name,html,w,h}, …] 即可。');
+  }
+
+  function clearSelected() {
+    $$('.ue-selected').forEach(function (n) { n.classList.remove('ue-selected'); });
+    $$('.ue-handles').forEach(function (n) { n.parentNode.removeChild(n); });
+    clearRegion();
+  }
+
+  function selectPart(el) {
+    clearSelected();
+    P.part = el;
+    P.region = null;
+    if (!el) return;
+    el.classList.add('ue-selected');
+    if (matches(el, '.ue-comp')) {
+      var box = document.createElement('div');
+      box.className = 'ue-handles';
+      HANDLES.forEach(function (d) {
+        var i = document.createElement('i');
+        i.className = 'ue-handle';
+        i.dataset.h = d;
+        box.appendChild(i);
+      });
+      el.appendChild(box);
+    }
+  }
+
+  /* =======================================================================
+     区域识别：点哪选哪（圆环分内外、方块选最小有边界的那层）
+     ======================================================================= */
+  var SVG_SHAPES = /^(path|circle|rect|ellipse|polygon|polyline|line)$/i;
+
+  function isRound(el, cs) {
+    var w = el.offsetWidth, h = el.offsetHeight;
+    var v = cs.borderTopLeftRadius || '';
+    var n = parseFloat(v) || 0;
+    if (v.indexOf('%') >= 0) return n >= 40 && Math.abs(w - h) <= Math.max(w, h) * 0.15;
+    return n >= Math.min(w, h) / 2 * 0.85;
+  }
+
+  /* 判断点 (x,y) 落在 el 的哪个部位；返回 null 表示这块“没有边界”，继续往上找 */
+  function regionOf(el, x, y) {
+    if (!isDraggable(el)) return null;
+    var cs = getComputedStyle(el);
+
+    // SVG 单个图形：改 fill（实心）或 stroke（描边）
+    if (el.ownerSVGElement && SVG_SHAPES.test(el.tagName)) {
+      var hasFill = cs.fill && cs.fill !== 'none' && cs.fill !== 'rgba(0, 0, 0, 0)';
+      return { el: el, prop: hasFill ? 'fill' : 'stroke', kind: 'rect' };
+    }
+    if (el.tagName.toLowerCase() === 'svg') return null;
+
+    var bw = parseFloat(cs.borderTopWidth) || 0;
+    var round = isRound(el, cs);
+
+    if (round && bw >= 6) {
+      var r = el.getBoundingClientRect();
+      var s = scaleOf(el) || 1;
+      var cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      var d = Math.sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy));
+      var rOut = Math.min(r.width, r.height) / 2;
+      var rIn = Math.max(2, rOut - bw * s);
+      if (d >= rIn) {
+        return { el: el, prop: 'borderColor', kind: 'ring', slice: 'outer', bw: Math.round(bw) };
+      }
+      return { el: el, prop: 'backgroundColor', kind: 'circle', slice: 'inner' };
+    }
+    if (round) return { el: el, prop: 'backgroundColor', kind: 'circle' };
+
+    var bg = cs.backgroundColor || '';
+    var hasBg = bg && bg !== 'transparent' && bg !== 'rgba(0, 0, 0, 0)';
+    if (!hasBg && bw === 0) return null;      // 没边界的容器，交给上层
+    return { el: el, prop: 'backgroundColor', kind: 'rect' };
+  }
+
+  function pickRegion(x, y) {
+    var stack = document.elementsFromPoint ? document.elementsFromPoint(x, y) : [];
+    for (var i = 0; i < stack.length; i++) {
+      var el = stack[i];
+      if (matches(el, '#ue-panel, .ue-handle')) return null;
+      if (el.closest && el.closest('.toolbar, .no-drag, #ue-clip')) return null;   // 点在工具条上不拖东西
+      if (matches(el, '.ue-region')) continue;
+      if (matches(el, '.ue-comp')) return { el: el, prop: 'backgroundColor', kind: 'rect' };
+      if (matches(el, '.ue-split, .ue-zone')) continue;   // 透明蒙层，穿透到下面的真实部件
+      if (el === document.body || el === document.documentElement) return null;
+      if (matches(el, CFG.targetSel + ', .stage')) return null; // 点到画布空白 → 整体区域
+      var r = regionOf(el, x, y);
+      if (r) return r;
+    }
+    return null;
+  }
+
+  function clearRegion() {
+    $$('.ue-region').forEach(function (n) { if (n.parentNode) n.parentNode.removeChild(n); });
+  }
+
+  function showRegion(info) {
+    clearRegion();
+    var el = info.el;
+    if (matches(el, '.ue-comp, .ue-split, .ue-zone')) return;
+    var cs = getComputedStyle(el);
+    if (cs.position === 'static') el.style.position = 'relative';
+
+    var box = document.createElement('div');
+    box.className = 'ue-region ue-region-' + info.kind;
+    box.style.top = '0'; box.style.left = '0'; box.style.right = '0'; box.style.bottom = '0';
+
+    if (info.kind === 'circle') box.style.borderRadius = '50%';
+    if (info.kind === 'ring') {
+      box.style.borderRadius = '50%';
+      var inner = document.createElement('i');
+      inner.style.position = 'absolute';
+      inner.style.inset = (info.bw || 24) + 'px';
+      inner.style.borderRadius = '50%';
+      box.appendChild(inner);
+    }
+    el.appendChild(box);
+  }
+
+  function selectRegion(info) {
+    clearSelected();
+    P.part = info.el;
+    P.region = info;
+    info.el.classList.add('ue-selected');
+    if (matches(info.el, '.ue-comp')) {
+      selectPart(info.el);
+      P.region = info;
+      showRegion(info);
+    } else {
+      showRegion(info);
+    }
+    toast('已选中：' + regionName(info));
+  }
+
+  function regionName(info) {
+    if (!info) return '';
+    if (info.kind === 'ring') return '外环（border）';
+    if (info.kind === 'circle') return info.slice === 'inner' ? '内圆（background）' : '圆形';
+    if (info.prop === 'fill' || info.prop === 'stroke') return (info.el.tagName || '').toLowerCase() + ' 图形';
+    return '区域 · ' + ((info.el.className ? String(info.el.className).split(' ')[0] : '') || info.el.tagName.toLowerCase());
+  }
+
+  function selectTarget(t) {
+    $$('.ue-target').forEach(function (n) { n.classList.remove('ue-target'); });
+    P.target = t;
+    ONE.last = t;
+    t.classList.add('ue-target');
+    P.area = t.querySelector('.body') || t;
+    selectPart(null);
+    drawArea(P.area);
+    toast('已选中：' + nameOf(t) + '（点面板里的东西放进去）');
+  }
+
+  function drawArea(host) {
+    if (!P.areaEl) {
+      P.areaEl = document.createElement('div');
+      P.areaEl.className = 'ue-area';
+    }
+    if (host === P.areaEl.parentNode) return;
+    var cs = getComputedStyle(host);
+    if (cs.position === 'static') host.style.position = 'relative';
+    host.appendChild(P.areaEl);
+    toast('');
+  }
+
+  function removeArea() {
+    if (P.areaEl && P.areaEl.parentNode) P.areaEl.parentNode.removeChild(P.areaEl);
+  }
+
+  function hexToRgba(hex, a) {
+    var h = String(hex || '').replace('#', '');
+    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    var n = parseInt(h, 16);
+    if (isNaN(n)) return hex;
+    return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')';
+  }
+
+  /* ---- 颜色 ---- */
+  function applyColor(hex, isText) {
+    var el = P.part || P.area;
+    if (!el) { toast('先点一下要上色的界面'); return; }
+    // 选中了部位就写那个部位自己的属性：外环→borderColor，内圆/方块→backgroundColor，SVG→fill
+    var prop = (P.region && P.region.prop) ? P.region.prop
+             : (isText ? 'color' : 'backgroundColor');
+    var prev = el.style[prop] || '';
+    // 分区块是蒙层：上色自动带透明度，底下内容还能看见
+    var val = (matches(el, '.ue-zone') && !isText) ? hexToRgba(hex, 0.7) : hex;
+    el.style[prop] = val;
+    var rec = { target: whereIs(el) + (P.region ? ' · ' + regionName(P.region) : ''), from: prev, to: val, prop: prop };
+    P.edits.push(rec);
+    pushUndo('换色 ' + rec.target, function () {
+      el.style[prop] = prev;
+      var i = P.edits.indexOf(rec); if (i >= 0) P.edits.splice(i, 1);
+    }, function () { el.style[prop] = val; P.edits.push(rec); });
+    if (global.uiEditorOnChange) global.uiEditorOnChange();
+  }
+
+  /* ---- 加组件 ---- */
+  function addComp(kind) {
+    if (!P.target) { toast('先点一下要放进去的界面'); return; }
+    var host = P.area || P.target;
+    var cs = getComputedStyle(host);
+    if (cs.position === 'static') host.style.position = 'relative';
+
+    var el = document.createElement('div');
+    el.className = 'ue-comp ue-comp-' + kind;
+    el.dataset.comp = kind;
+
+    var w = 96, h = 44;
+    if (kind === 'line') h = 3;
+    if (kind === 'circle') { w = 44; h = 44; }
+    el.style.left = Math.round((host.clientWidth - w) / 2) + 'px';
+    el.style.top = Math.round((host.clientHeight - h) / 2) + 'px';
+    el.style.width = w + 'px';
+    el.style.height = h + 'px';
+
+    if (kind === 'logo') {
+      el.textContent = '禾';
+    } else if (kind === 'img') {
+      el.style.border = '2px dashed #93C5FD';
+      el.style.background = 'rgba(37,99,235,.08)';
+      el.textContent = '';
+    }
+
+    host.appendChild(el);
+    selectPart(el);
+    flashEl(el);
+
+    pushUndo('加' + (kind === 'logo' ? 'Logo' : kind === 'img' ? '图片' : '组件'),
+      function () { if (el.parentNode) el.parentNode.removeChild(el); },
+      function () { host.appendChild(el); });
+    if (global.uiEditorOnChange) global.uiEditorOnChange();
+    return el;
+  }
+
+  /* ---- 分区 ---- */
+  function ensureHost() {
+    if (!P.target) { toast('先点一下要分区的界面'); return null; }
+    var host = P.area || P.target;
+    var cs = getComputedStyle(host);
+    if (cs.position === 'static') host.style.position = 'relative';
+    return host;
+  }
+
+  function styleLine(line) {
+    line.style.setProperty('--lst', P.lineStyle || 'dashed');
+    line.style.setProperty('--lc', P.lineColor || '#16A34A');
+    line.dataset.lst = P.lineStyle || 'dashed';
+    line.dataset.lc = P.lineColor || '#16A34A';
+  }
+
+  function makeLine(host, dir, pos) {
+    var horizontal = dir !== 'v';
+    var line = document.createElement('div');
+    line.className = 'ue-split ' + (horizontal ? 'ue-split-h' : 'ue-split-v');
+    line.dataset.dir = horizontal ? 'h' : 'v';
+    line.dataset.pos = Math.round(pos);
+    if (horizontal) line.style.top = Math.round(pos) + 'px';
+    else line.style.left = Math.round(pos) + 'px';
+    styleLine(line);
+    host.appendChild(line);
+    return line;
+  }
+
+  function addSplit(dir) {
+    var host = ensureHost();
+    if (!host) return;
+    var horizontal = dir !== 'v';
+    var len = horizontal ? host.clientHeight : host.clientWidth;
+    var line = makeLine(host, dir, Math.round(len / 2));
+    rebuildZones(host);
+    selectPart(line);
+    var zs = $$('.ue-zone', host);
+    toast('切出 ' + zs.length + ' 块，点某一块再选颜色');
+
+    pushUndo('加分区线', function () {
+      if (line.parentNode) line.parentNode.removeChild(line);
+      rebuildZones(host);
+    }, function () {
+      host.appendChild(line);
+      rebuildZones(host);
+    });
+    if (global.uiEditorOnChange) global.uiEditorOnChange();
+    return line;
+  }
+
+  /* 预设分区：一次性把线摆好，块由 rebuildZones 自动算 */
+  function addPreset(kind) {
+    var host = ensureHost();
+    if (!host) return;
+    var H = host.clientHeight, W = host.clientWidth;
+    var made = [];
+
+    function hAt(p) { made.push(makeLine(host, 'h', Math.round(H * p))); }
+    function vAt(p) { made.push(makeLine(host, 'v', Math.round(W * p))); }
+
+    if (kind === 'h2') { hAt(0.5); }
+    else if (kind === 'h3') { hAt(1 / 3); hAt(2 / 3); }
+    else if (kind === 'v2') { vAt(0.5); }
+    else if (kind === 'v3') { vAt(1 / 3); vAt(2 / 3); }
+    else if (kind === 'g9') { hAt(1 / 3); hAt(2 / 3); vAt(1 / 3); vAt(2 / 3); }
+    else if (kind === 'cross') { hAt(0.5); vAt(0.5); }
+
+    rebuildZones(host);
+    if (made[0]) selectPart(made[0]);
+    toast('切出 ' + $$('.ue-zone', host).length + ' 块，每块都能单独上色');
+
+    pushUndo('预设分区 ' + kind, function () {
+      made.forEach(function (n) { if (n.parentNode) n.parentNode.removeChild(n); });
+      rebuildZones(host);
+    }, function () {
+      made.forEach(function (n) { host.appendChild(n); });
+      rebuildZones(host);
+    });
+    if (global.uiEditorOnChange) global.uiEditorOnChange();
+    return made;
+  }
+
+  /* 框选：直接拉一个矩形区域出来 */
+  var marquee = null;
+
+  function startMarquee() {
+    var host = ensureHost();
+    if (!host) return;
+    var box = document.createElement('div');
+    box.className = 'ue-zone ue-marquee ue-free';
+    box.style.left = '0'; box.style.top = '0'; box.style.width = '0'; box.style.height = '0';
+    box.style.background = 'rgba(37,99,235,.10)';
+    box.style.border = '1.5px dashed #2563EB';
+    host.appendChild(box);
+    marquee = { host: host, box: box, s: scaleOf(host), sx: null, sy: null, dragging: false };
+    document.body.classList.add('ue-marquee-on');
+    toast('在界面上拖出一个矩形');
+  }
+
+  function moveMarquee(e) {
+    var m = marquee;
+    if (!m || !m.dragging) return;
+    var r = m.host.getBoundingClientRect();
+    var x = Math.max(0, Math.min(m.host.clientWidth, (e.clientX - r.left) / m.s));
+    var y = Math.max(0, Math.min(m.host.clientHeight, (e.clientY - r.top) / m.s));
+    m.box.style.left = Math.min(m.sx, x) + 'px';
+    m.box.style.top = Math.min(m.sy, y) + 'px';
+    m.box.style.width = Math.abs(x - m.sx) + 'px';
+    m.box.style.height = Math.abs(y - m.sy) + 'px';
+  }
+
+  function endMarquee() {
+    var m = marquee;
+    if (!m) return;
+    marquee = null;
+    document.body.classList.remove('ue-marquee-on');
+    var w = parseFloat(m.box.style.width) || 0;
+    var h = parseFloat(m.box.style.height) || 0;
+    if (w < 8 || h < 8) { if (m.box.parentNode) m.box.parentNode.removeChild(m.box); return; }
+    m.box.classList.remove('ue-marquee');
+    m.box.classList.add('ue-free');
+    m.box.style.background = '';
+    m.box.style.border = '';
+    selectPart(m.box);
+    toast('框选完成，点颜色给它上色');
+    var host = m.host;
+    pushUndo('框选区域', function () { if (m.box.parentNode) m.box.parentNode.removeChild(m.box); },
+      function () { host.appendChild(m.box); });
+    if (global.uiEditorOnChange) global.uiEditorOnChange();
+  }
+
+  /* 改线型 / 线色：作用在选中的线上，没有选中就改默认值 */
+  function applyLineStyle(v) {
+    P.lineStyle = v;
+    var line = matches(P.part, '.ue-split') ? P.part : null;
+    if (line) {
+      var before = line.dataset.lst;
+      styleLine(line);
+      pushUndo('改线型', function () { line.dataset.lst = before; line.style.setProperty('--lst', before); },
+        function () { styleLine(line); });
+    }
+    $$('.ue-split').forEach(function (l) { if (!line) styleLine(l); });
+  }
+
+  function applyLineColor(hex) {
+    P.lineColor = hex;
+    var line = matches(P.part, '.ue-split') ? P.part : null;
+    if (line) {
+      var before = line.dataset.lc;
+      styleLine(line);
+      pushUndo('改线色', function () { line.dataset.lc = before; line.style.setProperty('--lc', before); },
+        function () { styleLine(line); });
+    }
+    $$('.ue-split').forEach(function (l) { if (!line) styleLine(l); });
+  }
+
+  /* 删除选中的东西（Delete / Backspace） */
+  function deleteSelected() {
+    var el = P.part;
+    if (!el || !el.parentNode) return false;
+    var host = el.parentNode;
+    var next = el.nextSibling;
+    el.parentNode.removeChild(el);
+    if (matches(el, '.ue-split')) rebuildZones(host);
+    selectPart(null);
+    // next 可能已经被 rebuildZones 清掉了（线一删区域块就重建），落不回去就追加到末尾
+    pushUndo('删除' + (matches(el, '.ue-split') ? '分区线' : '元素'),
+      function () {
+        if (next && next.parentNode === host) host.insertBefore(el, next);
+        else host.appendChild(el);
+        if (matches(el, '.ue-split')) rebuildZones(host);
+      },
+      function () {
+        if (el.parentNode) el.parentNode.removeChild(el);
+        if (matches(el, '.ue-split')) rebuildZones(host);
+      });
+    toast('已删除，Ctrl+Z 可恢复');
+    if (global.uiEditorOnChange) global.uiEditorOnChange();
+    return true;
+  }
+
+  /* ---- 面板 UI ---- */
+  var panelEl = null;
+
+  function buildPanel() {
+    if (panelEl) return panelEl;
+    panelEl = document.createElement('aside');
+    panelEl.id = 'ue-panel';
+
+    var sw = CFG.colors.map(function (c) {
+      return '<button data-color="' + c + '" style="background:' + c + '" title="' + c + '"></button>';
+    }).join('');
+
+    panelEl.innerHTML =
+      '<header><span>组件</span><span class="ue-x" data-ue="close">✕</span></header>' +
+      '<div class="ue-pbody">' +
+        '<div class="ue-sec"><h4><i>1</i>颜色</h4>' +
+          '<div class="ue-sw">' + sw +
+            '<button class="ue-custom" data-ue="custom" title="自定义颜色">+</button>' +
+          '</div></div>' +
+        '<div class="ue-sec"><h4><i>2</i>图形</h4>' +
+          '<div class="ue-grid">' +
+            '<div class="ue-item" data-comp="rect"><b class="ue-i-rect"></b>矩形</div>' +
+            '<div class="ue-item" data-comp="circle"><b class="ue-i-circle"></b>圆形</div>' +
+            '<div class="ue-item" data-comp="rrect"><b class="ue-i-rrect"></b>圆角框</div>' +
+            '<div class="ue-item" data-comp="line"><b class="ue-i-line"></b>细线</div>' +
+          '</div></div>' +
+        '<div class="ue-sec"><h4><i>3</i>Logo / 素材</h4>' +
+          '<div class="ue-grid">' +
+            '<div class="ue-item" data-comp="logo"><b class="ue-i-logo"></b>徽标</div>' +
+            '<div class="ue-item" data-comp="img"><b style="width:18px;height:14px;border:1.5px dashed #9AA3AF;border-radius:3px"></b>上传图</div>' +
+          '</div></div>' +
+        '<div class="ue-sec"><h4><i>4</i>分区（划线）</h4>' +
+          '<div class="ue-mini">预设</div>' +
+          '<div class="ue-grid">' +
+            '<div class="ue-item ue-sm" data-preset="h2"><b class="ue-i-h2"></b>横 2</div>' +
+            '<div class="ue-item ue-sm" data-preset="h3"><b class="ue-i-h3"></b>横 3</div>' +
+            '<div class="ue-item ue-sm" data-preset="v2"><b class="ue-i-v2"></b>竖 2</div>' +
+            '<div class="ue-item ue-sm" data-preset="v3"><b class="ue-i-v3"></b>竖 3</div>' +
+            '<div class="ue-item ue-sm" data-preset="g9"><b class="ue-i-g9"></b>九宫格</div>' +
+            '<div class="ue-item ue-sm" data-preset="cross"><b class="ue-i-cross"></b>十字</div>' +
+          '</div>' +
+          '<div class="ue-mini">自由</div>' +
+          '<div class="ue-grid">' +
+            '<div class="ue-item ue-sm" data-split="h"><b class="ue-i-h"></b>画横线</div>' +
+            '<div class="ue-item ue-sm" data-split="v"><b class="ue-i-v"></b>画竖线</div>' +
+            '<div class="ue-item ue-sm" data-ue="marquee"><b class="ue-i-box"></b>框选</div>' +
+          '</div>' +
+          '<div class="ue-mini">线型</div>' +
+          '<div class="ue-grid">' +
+            '<div class="ue-item ue-sm" data-lst="dashed"><b class="ue-i-dash"></b>虚线</div>' +
+            '<div class="ue-item ue-sm" data-lst="solid"><b class="ue-i-solid"></b>实线</div>' +
+            '<div class="ue-item ue-sm" data-lst="dotted"><b class="ue-i-dot"></b>点线</div>' +
+          '</div>' +
+          '<div class="ue-mini">线色</div>' +
+          '<div class="ue-sw ue-sw-line">' +
+            '<button data-lc="#16A34A" style="background:#16A34A"></button>' +
+            '<button data-lc="#2563EB" style="background:#2563EB"></button>' +
+            '<button data-lc="#F59E0B" style="background:#F59E0B"></button>' +
+            '<button data-lc="#DB2777" style="background:#DB2777"></button>' +
+            '<button data-lc="#111827" style="background:#111827"></button>' +
+          '</div></div>' +
+        '<div class="ue-sec"><h4><i>5</i>已有组件</h4>' +
+          '<div class="ue-kit-acts">' +
+            '<span class="ue-kit-act" data-ue="pick">拾取页面元素</span>' +
+            '<span class="ue-kit-act" data-ue="scan">扫描本页</span>' +
+            '<span class="ue-kit-act" data-ue="kitclear">清空</span>' +
+          '</div>' +
+          '<div class="ue-grid ue-kit-grid" id="ue-kit-picked"></div>' +
+        '</div>' +
+        '<div class="ue-sec"><h4><i>6</i>项目组件库</h4>' +
+          '<div class="ue-grid ue-kit-grid" id="ue-kit-proj"></div>' +
+        '</div>' +
+        '<p class="ue-hint">没选具体对象时，点色 = 给<b>整体区域</b>换底色；<br>点界面里的方块 / 圆环 = 只选那一块（圆环分内外）。<br>按住 <b>Alt</b> 点色 = 换文字色；选中后按 <b>Delete</b> 删除。</p>' +
+        '<p class="ue-panel-tip">面板开着时点界面会选中它。要切页请点 tabbar / 返回键。</p>' +
+      '</div>';
+
+    document.body.appendChild(panelEl);
+
+    on(panelEl, 'click', function (e) {
+      var t = e.target;
+
+      var x = t.closest('[data-ue="close"]');
+      if (x) { closePanel(); return; }
+
+      var custom = t.closest('[data-ue="custom"]');
+      if (custom) {
+        var inp = document.createElement('input');
+        inp.type = 'color';
+        inp.value = '#2563EB';
+        inp.style.position = 'fixed';
+        inp.style.left = '-9999px';
+        document.body.appendChild(inp);
+        inp.addEventListener('change', function () { applyColor(inp.value, e.altKey); inp.remove(); });
+        inp.click();
+        return;
+      }
+
+      var c = t.closest('[data-color]');
+      if (c) { applyColor(c.dataset.color, e.altKey); return; }
+
+      /* ---- 组件库：删 > 插 > 操作按钮 ---- */
+      var kd = t.closest('[data-kitdel]');
+      if (kd) { removeKit(kd.dataset.kitdel); return; }
+
+      var ki = t.closest('[data-kit]');
+      if (ki) {
+        var tp = findKit(ki.dataset.kit);
+        if (tp) addTemplate(tp);
+        return;
+      }
+
+      if (t.closest('[data-ue="pick"]')) { startPick(); return; }
+      if (t.closest('[data-ue="scan"]')) { scanComponents(); return; }
+      if (t.closest('[data-ue="kitclear"]')) {
+        KIT.picked = []; KIT.scanned = []; saveKit(); refreshKit();
+        toast('已清空收集的组件（项目组件库不受影响）');
+        return;
+      }
+
+      var g = t.closest('[data-comp]');
+      if (g) {
+        if (g.dataset.comp === 'img') { pickImage(); return; }
+        addComp(g.dataset.comp);
+        return;
+      }
+
+      var s = t.closest('[data-split]');
+      if (s) { addSplit(s.dataset.split); return; }
+
+      var pre = t.closest('[data-preset]');
+      if (pre) { addPreset(pre.dataset.preset); return; }
+
+      var lst = t.closest('[data-lst]');
+      if (lst) {
+        applyLineStyle(lst.dataset.lst);
+        $$('[data-lst]', panelEl).forEach(function (n) { n.classList.toggle('on', n === lst); });
+        return;
+      }
+
+      var lc = t.closest('[data-lc]');
+      if (lc) {
+        applyLineColor(lc.dataset.lc);
+        $$('[data-lc]', panelEl).forEach(function (n) { n.classList.toggle('on', n === lc); });
+        return;
+      }
+
+      if (t.closest('[data-ue="marquee"]')) { startMarquee(); return; }
+    });
+
+    return panelEl;
+  }
+
+  function pickImage() {
+    if (!P.target) { toast('先点一下要放进去的界面'); return; }
+    var inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = 'image/*';
+    inp.addEventListener('change', function () {
+      var f = inp.files && inp.files[0];
+      if (!f) return;
+      var fr = new FileReader();
+      fr.onload = function () {
+        var el = addComp('img');
+        if (!el) return;
+        el.style.backgroundImage = 'url(' + fr.result + ')';
+        el.style.backgroundSize = 'contain';
+        el.style.backgroundRepeat = 'no-repeat';
+        el.style.backgroundPosition = 'center';
+        el.style.border = 'none';
+        el.style.backgroundColor = 'transparent';
+      };
+      fr.readAsDataURL(f);
+    });
+    inp.click();
+  }
+
+  function openPanel() {
+    if (M.on) setMove(false);
+    buildPanel().classList.add('on');
+    P.open = true;
+    document.body.classList.add('ue-panel-on');
+    if (!P.target) {
+      var first = $(CFG.targetSel);
+      if (first) selectTarget(first);
+    }
+    loadKit();
+    refreshKit();
+  }
+
+  function closePanel() {
+    if (panelEl) panelEl.classList.remove('on');
+    P.open = false;
+    document.body.classList.remove('ue-panel-on');
+    selectPart(null);
+    removeArea();
+    $$('.ue-target').forEach(function (n) { n.classList.remove('ue-target'); });
+  }
+
+  function togglePanel() { P.open ? closePanel() : openPanel(); }
+
+  /* =======================================================================
+     5. 事件挂载
+     ======================================================================= */
+  var mounted = false;
+
+  function onKeyDown(e) {
+    if (e.target.closest && e.target.closest('#ue-note, #noteBox')) return;
+    var k = (e.key || '').toLowerCase();
+
+    // 拾取模式：Esc 退出，别的键不接管
+    if (KIT.picking) {
+      if (k === 'escape') { e.preventDefault(); stopPick(); toast('已退出拾取'); }
+      return;
+    }
+
+    /* 撤销/重做：不能只看 e.key。
+       中文输入法（搜狗/微软拼音）开着时，Ctrl+Z 的 e.key 可能是 'Process' 甚至空，
+       只判 k === 'z' 就会「按了没反应」——用户直接判成功能坏了。
+       所以三条都认：e.key 小写 / e.code（布局与输入法无关）/ e.keyCode（老引擎）。 */
+    // Ctrl+X：搬按钮模式下把选中的按钮剪到剪贴板（中文输入法同样认 code / keyCode）
+    var isX = (k === 'x') || (e.code === 'KeyX') || (e.keyCode === 88);
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && isX) {
+      if (M.on && M.node) { e.preventDefault(); cutSelected(); return; }
+    }
+    // Ctrl+C：复制剪贴板里选中的那条
+    var isC = (k === 'c') || (e.code === 'KeyC') || (e.keyCode === 67);
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && isC) {
+      if (M.on && CLIP.activeIdx >= 0) { e.preventDefault(); duplicateClip(CLIP.activeIdx); return; }
+    }
+    var isZ = (k === 'z') || (e.code === 'KeyZ') || (e.keyCode === 90);
+    var isY = (k === 'y') || (e.code === 'KeyY') || (e.keyCode === 89);
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && isZ) {
+      e.preventDefault();
+      if (e.shiftKey) redo(); else undo();
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && isY) {
+      e.preventDefault(); redo(); return;
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+    // 编辑文字时方向键归光标
+    var ae = document.activeElement;
+    if (ae && (ae.isContentEditable || /input|textarea/i.test(ae.tagName))) return;
+
+    // Esc：取消选中（绿框 / 手柄 / 区域框一起清），滚轮随即回到正常滚页面
+    if (k === 'escape') {
+      if ($('.ue-selected')) {
+        e.preventDefault();
+        selectPart(null);
+        toast('已取消选中');
+        return;
+      }
+    }
+
+    var sel = $('.ue-selected');
+    if (!sel) return;
+
+    // 删除：删掉选中的组件 / 分区线 / 组件面板加的块
+    if (k === 'delete' || k === 'backspace') {
+      if (matches(sel, '.ue-comp, .ue-split, .ue-zone')) {
+        e.preventDefault();
+        deleteSelected();
+        return;
+      }
+    }
+
+    var step = e.shiftKey ? 10 : 1;
+    var map = { arrowleft: [-step, 0], arrowright: [step, 0], arrowup: [0, -step], arrowdown: [0, step] };
+    var m = map[k];
+    if (!m) return;
+    e.preventDefault();
+    nudge(sel, m[0], m[1]);
+  }
+
+  function onDocClick(e) {
+    var inChrome = e.target.closest && e.target.closest('#ue-panel, #ue-clip, .toolbar, .no-drag');
+
+    /* 单屏模式：点底栏 / 带 data-goto 的东西 = 切屏。
+       这里必须抢在其它逻辑之前，否则会被当成「选中某个部位」。
+       它只换显示，不执行任何真实功能 —— 空壳就该这样。 */
+    if (ONE.on && !inChrome && e.target.closest) {
+      /* 三种都认：显式 data-goto > data-nav > 底栏里的那一格（用它的文字当屏名）。
+         为什么兜底 .tabbar：很多原型的底栏只写了文字没写 data-nav，
+         不兜底的话用户点了没反应，会以为是坏的空壳。 */
+      var nav = e.target.closest('[data-goto], [data-nav]');
+      if (!nav) {
+        var inTab = e.target.closest('.tabbar');
+        if (inTab) nav = e.target.closest('.tabbar > *') || e.target;
+      }
+      if (nav) {
+        var nm2 = nav.getAttribute('data-goto') || nav.getAttribute('data-nav') || (nav.textContent || '').trim();
+        var dest = findScreen(nm2);
+        if (dest) {
+          e.preventDefault(); e.stopPropagation();
+          showScreen(dest);
+          return;
+        }
+        /* 找不到同名屏：提示一下，别静默 */
+        e.preventDefault(); e.stopPropagation();
+        toast('没有名叫「' + nm2 + '」的界面');
+        return;
+      }
+    }
+
+    // 拾取模式：点哪收哪，接管一切点击
+    if (KIT.picking) {
+      if (inChrome) return;
+      if (e.target.closest && e.target.closest('#inkLayer')) return;   // 标注层不参与
+      e.preventDefault(); e.stopPropagation();
+      doPick(e.target);
+      return;
+    }
+
+    if (clickSuppressed()) {
+      if (!inChrome) { e.stopPropagation(); e.preventDefault(); }
+      return;                       // 工具条的点击不拦，直接交给它自己的 handler
+    }
+    // 搬按钮模式优先处理（和组件面板互斥，开一个关另一个）
+    if (M.on) {
+      if (inChrome) return;
+
+      if (M.stage === 1) {
+        var btn = e.target.closest('[data-act], .btn, button, a, [role="button"]');
+        if (!btn) return;
+        e.preventDefault(); e.stopPropagation();
+        M.node = btn;
+        M.stage = 2;
+        markNode(btn);
+        toast('第二步：切到目标界面点位置；现在滚轮可以放大缩小');
+        return;
+      }
+      if (M.stage === 1 || M.stage === 3) {
+        var btn0 = e.target.closest('[data-act], .btn, button, a, [role="button"]');
+        if (!btn0) {
+          if (M.stage === 3) toast('点按钮接着剪，或点底部条目放下');
+          return;
+        }
+        e.preventDefault(); e.stopPropagation();
+        M.node = btn0;
+        M.stage = 2;
+        markNode(btn0);
+        toast('点哪放哪；Ctrl+X 剪到剪贴板；滚轮缩放');
+        return;
+      }
+      if (M.stage === 2) {
+        if (e.target.closest('.tabbar, [data-nav]')) return;   // 切页放行，不然走不到目标界面
+        var spot = freeSpot(e.clientX, e.clientY);
+        if (!spot) { toast('这块放不了，换个位置点'); return; }
+        e.preventDefault(); e.stopPropagation();
+        commitMove(spot);
+        return;
+      }
+    }
+
+    if (!P.open) { clearSelected(); return; }   // 面板没开：点页面空白就清选区，别让绿框挂着一直抢滚轮
+    if (inChrome) return;
+
+    // 分区块 / 组件 / 分区线：按 DOM 直接选
+    var zone = e.target.closest && e.target.closest('.ue-zone');
+    if (zone) {
+      e.preventDefault(); e.stopPropagation();
+      var inZone = pickRegion(e.clientX, e.clientY);
+      if (inZone) selectRegion(inZone); else selectPart(zone);
+      return;
+    }
+
+    var el = e.target.closest && e.target.closest('.ue-comp, .ue-split');
+    if (el) { e.preventDefault(); e.stopPropagation(); selectPart(el); return; }
+
+    // 切页控件放行，不然走不到目标界面
+    if (e.target.closest && e.target.closest('.tabbar, [data-nav], [data-act]')) return;
+
+    // 其余：按「部位」识别。圆环分内外，方块选最小有边界那层
+    var region = pickRegion(e.clientX, e.clientY);
+    if (region) {
+      e.preventDefault(); e.stopPropagation();
+      selectRegion(region);
+      return;
+    }
+
+    // 什么都没命中 → 选整个界面
+    var t = e.target.closest && e.target.closest(CFG.targetSel);
+    if (!t) return;
+    e.preventDefault(); e.stopPropagation();
+    selectTarget(t);
+  }
+
+  function mount(opts) {
+    opts = opts || {};
+    for (var k in opts) if (Object.prototype.hasOwnProperty.call(opts, k)) CFG[k] = opts[k];
+    if (CFG.targetSel && CFG.exclude.indexOf(CFG.targetSel) < 0) {
+      CFG.exclude += ', ' + CFG.targetSel;   // 整屏容器不许被拖走
+    }
+    if (mounted) return API;
+    mounted = true;
+
+    on(document, 'pointerdown', onPointerDown, true);
+    on(document, 'pointermove', onPointerMove, true);
+    on(document, 'pointerup', onPointerUp, true);
+    on(document, 'pointercancel', onPointerUp, true);
+    on(document, 'keydown', onKeyDown, true);
+    on(document, 'click', onDocClick, true);
+    document.addEventListener('wheel', onWheel, { capture: true, passive: false });
+
+    ensureGuideEls();
+    return API;
+  }
+
+  function setDrag(v) {
+    D.on = !!v;
+    if (D.on && M.on) setMove(false);
+    document.body.classList.toggle('ue-drag-on', D.on);
+    if (!D.on) { hideGuides(); selectPart(null); }   // 退出拖位置顺手清选区，避免绿框留着抢滚轮缩放
+    toast(D.on ? '拖位置：按住就拖，Shift 锁方向，方向键微调，Ctrl+Z 撤销' : '已退出拖位置');
+  }
+
+  /* =======================================================================
+     单屏模式：把并排的多屏合并成一个界面框来显示
+     -----------------------------------------------------------------------
+     用途：并排看是「改布局」的视角，单屏看是「用户拿到手」的视角。
+     进来时显示**合并前最后碰过的那一屏**（点过/选过哪一屏就显示哪一屏），
+     之后点底栏（[data-nav]）或任意 [data-goto="屏名"] 就切过去。
+
+     只切显示，不动 DOM 结构：其它屏 display:none，撤销栈 / 拖拽记录 / 组件都还在，
+     关掉单屏立刻原样回来。所以它是「视图」不是「破坏性操作」。
+     ======================================================================= */
+  var ONE = { on: false, cur: null, last: null, styles: new Map() };
+
+  function screenList() { return $$(CFG.targetSel); }
+
+  /* 按名字找屏。
+     -------------------------------------------------------------------
+     顺序：data-screen 全等 → 前缀 → 屏名包含查询 → 清单 title 全等。
+
+     ★ 2026-11-02 修：以前多写了一条「查询包含屏名」，导致 findScreen('作业评分')
+       先命中学生端的「作业」——因为 '作业评分'.indexOf('作业') === 0。
+       用户点底栏「评分」跳到「作业」，看着就像点了没反应/白屏。
+       方向必须是「屏名 ⊇ 查询」，反过来就会把长名字匹配到短屏上。
+
+     多个命中时取**名字最短**的那个（最短 = 最贴近查询本身），
+     再不行才按顺序取第一个。
+     ------------------------------------------------------------------- */
+  function findScreen(name) {
+    name = String(name || '').trim();
+    if (!name) return null;
+    var list = screenList(), i, t;
+
+    /* ① 全等 */
+    for (i = 0; i < list.length; i++) if (list[i].getAttribute('data-screen') === name) return list[i];
+
+    /* ② 前缀：屏名以查询开头，取最短的那个 */
+    var best = null, bestLen = Infinity;
+    for (i = 0; i < list.length; i++) {
+      t = list[i].getAttribute('data-screen') || '';
+      if (t && t.indexOf(name) === 0 && t.length < bestLen) { best = list[i]; bestLen = t.length; }
+    }
+    if (best) return best;
+
+    /* ③ 屏名包含查询（只认这个方向），同样取最短 */
+    for (i = 0; i < list.length; i++) {
+      t = list[i].getAttribute('data-screen') || '';
+      if (t && t.indexOf(name) >= 0 && t.length < bestLen) { best = list[i]; bestLen = t.length; }
+    }
+    if (best) return best;
+
+    /* ④ 清单里的标题全等 */
+    var man = global.__SCREENS__;
+    if (man && man.length === list.length) {
+      for (i = 0; i < man.length; i++) {
+        if (man[i].title === name) return list[i];
+      }
+    }
+    return null;
+  }
+
+  /* 进单屏时决定显示哪一屏：
+     ① 显式传进来的元素 ② 最后碰过的那一屏 ③ 当前选中的那一屏 ④ 视口中心那一屏 ⑤ 第一屏 */
+  function pickStartScreen(on) {
+    if (on && on.nodeType === 1) return on;
+    if (ONE.last) return ONE.last;
+    if (P.target) return P.target;
+    var list = screenList();
+    if (!list.length) return null;
+    var best = null, bestD = Infinity, cy = 0;
+    if (global.innerHeight) cy = global.innerHeight / 2;
+    list.forEach(function (n) {
+      var r = n.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      var d = Math.abs((r.top + r.bottom) / 2 - cy);
+      if (d < bestD) { bestD = d; best = n; }
+    });
+    return best || list[0];
+  }
+
+  function showScreen(el, quiet) {
+    var list = screenList();
+    if (!list.length) return null;
+    if (!el) el = pickStartScreen();
+    if (!el) return null;
+    ONE.cur = el;
+    ONE.last = el;
+    list.forEach(function (n) {
+      if (!ONE.styles.has(n)) ONE.styles.set(n, readInlineStyles(n, ['display']));
+      if (n === el) {
+        restoreInlineStyles(n, ONE.styles.get(n));
+        if (n.style.display === 'none') n.style.removeProperty('display');
+      } else {
+        n.style.setProperty('display', 'none', 'important');
+      }
+      n.classList.toggle('ue-one-on', n === el);
+    });
+    document.body.classList.add('ue-one-on');
+    /* 单屏下把它顶到视口上方，省得用户还要找 */
+    try {
+      var r = el.getBoundingClientRect();
+      if (r.top < 0 || r.top > global.innerHeight * 0.5) {
+        el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      }
+    } catch (e2) { }
+    if (!quiet) {
+      var nm = el.getAttribute('data-screen') || '这一屏';
+      toast('单屏：' + nm + '　点底栏或按钮切页（只是壳，不会真跳）');
+    }
+    /* 单屏后舞台尺寸变了，标注层要重算（壳里监听了 resize） */
+    try { global.dispatchEvent(new Event('resize')); } catch (e3) { }
+    return el;
+  }
+
+  function setSingle(v, startEl) {
+    ONE.on = !!v;
+    document.body.classList.toggle('ue-one-on', ONE.on);
+    if (ONE.on) {
+      if (D.on) setDrag(false);
+      if (M.on) setMove(false);
+      if (P.open) closePanel();
+      showScreen(startEl || pickStartScreen(), true);
+      var nm = ONE.cur ? (ONE.cur.getAttribute('data-screen') || '') : '';
+      toast('单屏模式' + (nm ? '：' + nm : '') + '　点底栏切页，再点一次退出');
+    } else {
+      ONE.styles.forEach(function (styles, n) {
+        restoreInlineStyles(n, styles);
+        n.classList.remove('ue-one-on');
+      });
+      ONE.styles.clear();
+      document.body.classList.remove('ue-one-on');
+      try { global.dispatchEvent(new Event('resize')); } catch (e4) { }
+      toast('已退出单屏，所有界面回来了');
+    }
+    return ONE.on;
+  }
+
+  function isSingleOn() { return ONE.on; }
+  function currentScreen() { return ONE.cur; }
+
+  /* =======================================================================
+     5.5 保存 / 导出：生成「干净快照」
+     ======================================================================= */
+  var CLEAN_SELECTORS = [
+    '#ue-panel', '#ue-clip', '.ue-guide', '.ue-coord', '.ue-tip', '.ue-region',
+    '.ue-area', '.ue-selbox', '.ue-handles', '.ue-handle',
+    '[data-ue-slot]', '[data-ue-ghost]'
+  ];
+
+  function readInlineStyles(node, properties) {
+    return properties.map(function (property) {
+      return [property, node.style.getPropertyValue(property), node.style.getPropertyPriority(property)];
+    });
+  }
+
+  function restoreInlineStyles(node, styles) {
+    styles.forEach(function (entry) {
+      node.style.setProperty(entry[0], entry[1], entry[2]);
+    });
+    if (node.style.length === 0) node.removeAttribute('style');
+  }
+
+  // 根据原节点在树中的位置找到副本，不向原型写入临时标识。
+  function clonedNode(node, clone) {
+    if (node === document.documentElement) return clone;
+    if (!node || !node.parentNode) return null;
+    var parent = clonedNode(node.parentNode, clone);
+    return parent && parent.childNodes[Array.prototype.indexOf.call(node.parentNode.childNodes, node)];
+  }
+
+  function removeNodes(clone, selector) {
+    $$(selector, clone).forEach(function (node) { node.remove(); });
+  }
+
+  function prototypeHtml() {
+    var clone = document.documentElement.cloneNode(true);
+    [ONE.styles, canvasStyles].forEach(function (map) {
+      map.forEach(function (styles, node) {
+        var copy = clonedNode(node, clone);
+        if (copy) restoreInlineStyles(copy, styles);
+      });
+    });
+
+    // 原件未放下时只在输出中归位。正在编辑的页面仍保留剪贴板。
+    var pending = CLIP.items.filter(function (item) {
+      return item.from && !item.node.parentNode;
+    }).map(function (item) {
+      return { node: item.node.cloneNode(true), slot: clonedNode(item.slot, clone),
+               parent: clonedNode(item.from.parent, clone), next: clonedNode(item.from.next, clone) };
+    });
+    pending.forEach(function (item) {
+      if (item.slot && item.slot.parentNode) item.slot.parentNode.replaceChild(item.node, item.slot);
+      else if (item.parent) item.parent.insertBefore(item.node,
+        item.next && item.next.parentNode === item.parent ? item.next : null);
+    });
+
+    var transient = CLEAN_SELECTORS.filter(function (selector) { return selector !== '[data-ue-ghost]'; });
+    removeNodes(clone, transient.concat('.ue-marquee').join(', '));
+    var editorClasses = ['ue-selected', 'ue-target', 'ue-flash', 'ue-pick-hover', 'ue-pick-on',
+                         'ue-panel-on', 'ue-clip-on', 'ue-drag-on', 'ue-dragging', 'ue-move-on',
+                         'ue-marquee-on', 'ue-one-on'];
+    $$(editorClasses.map(function (cls) { return '.' + cls; }).join(', '), clone).forEach(function (node) {
+      node.classList.remove.apply(node.classList, editorClasses);
+    });
+    var body = $('body', clone);
+    if (body) body.classList.remove('editing', 'inking');
+    $$('#inkLayer.on, #ue-note.on, #tip.on', clone).forEach(function (node) { node.classList.remove('on'); });
+    $$('.toolbar .tb-btn', clone).forEach(function (button) {
+      button.classList.remove('active', 'ok', 'err');
+      if (button.id === 'btnSave') {
+        button.textContent = '保存';
+        button.removeAttribute('disabled');
+      }
+    });
+    if (typeof CFG.preparePrototype === 'function') CFG.preparePrototype(clone);
+    return '<!DOCTYPE html>\n' + clone.outerHTML;
+  }
+
+  /* 克隆整页 → 在克隆体上剔除编辑器的痕迹 → 返回干净 HTML
+     不碰真实 DOM：删占位会让页面塌陷，用户还在编辑 */
+  function snapshot() {
+    var clone = document.documentElement.cloneNode(true);
+
+    removeNodes(clone, CLEAN_SELECTORS.concat('.ue-split', '.ue-zone').join(', '));
+
+    // 选中态 / 模式类名全清
+    Array.prototype.forEach.call(
+      clone.querySelectorAll('.ue-selected, .ue-target, .ue-drag-on, .ue-move-on'),
+      function (n) {
+        n.classList.remove('ue-selected', 'ue-target', 'ue-drag-on', 'ue-move-on');
+        if (!n.className) n.removeAttribute('class');
+      }
+    );
+
+    var body = clone.querySelector('body');
+    if (body) {
+      ['ue-panel-on', 'ue-clip-on', 'ue-move-on', 'ue-dragging', 'ue-marquee-on'].forEach(function (c) {
+        body.classList.remove(c);
+      });
+      body.style.removeProperty('padding-right');
+      if (!body.getAttribute('style')) body.removeAttribute('style');
+    }
+
+    // 别把可编辑状态存进去
+    Array.prototype.forEach.call(clone.querySelectorAll('[contenteditable]'), function (n) {
+      n.setAttribute('contenteditable', 'false');
+      n.removeAttribute('spellcheck');
+    });
+
+    // 拖出来的位移保留（那是用户的改动），只清掉空的 transform
+    Array.prototype.forEach.call(clone.querySelectorAll('[style]'), function (n) {
+      if (n.style.transform === '') n.style.removeProperty('transform');
+    });
+
+    return '<!DOCTYPE html>\n' + clone.outerHTML;
+  }
+
+  function exportHtml(name) {
+    var html = prototypeHtml();
+    var blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = (name || '原型') + '-' + new Date().toISOString().slice(0, 10) + '.html';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1500);
+    toast('已导出 ' + a.download);
+    return a.download;
+  }
+
+  /* 存回本地服务：壳只要 await 一下，UI 自己处理 */
+  function save(opts) {
+    opts = opts || {};
+    var port = opts.port || global.SAVE_PORT || 8791;
+    var file = opts.file || ((document.title || '原型').replace(/\s+/g, '') + '.html');
+    var sameOrigin = (location.hostname === '127.0.0.1' || location.hostname === 'localhost') &&
+                     String(location.port) === String(port);
+    var API = sameOrigin ? '' : 'http://127.0.0.1:' + port;
+    var data = collect();
+
+    var payload = {
+      file: file,
+      html: prototypeHtml(),
+      source_url: location.protocol === 'file:' ? location.href : undefined,
+      marks: global.__MARKS__ || [],
+      moves: data.moves,
+      drags: data.drags,
+      comps: data.comps,
+      edits: data.edits,
+      moved: data.moved,
+      note: opts.note || (document.getElementById('noteBox') || {}).value || ''
+    };
+
+    return fetch(API + '/save', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    }).then(function (r) { return r.json(); });
+  }
+
+  /* =======================================================================
+     6. 对外接口
+     ======================================================================= */
+  function collect() {
+    var comps = [];
+    $$('.ue-comp').forEach(function (el) {
+      comps.push({
+        kind: el.dataset.comp || 'rect',
+        where: whereIs(el),
+        x: el.offsetLeft, y: el.offsetTop,
+        w: el.offsetWidth, h: el.offsetHeight,
+        tx: num(el.dataset.tx), ty: num(el.dataset.ty),
+        bg: el.style.backgroundColor || '',
+        color: el.style.color || '',
+        scale: num(el.dataset.scale || 1)
+      });
+    });
+    var moved = [];
+    $$('[data-ue-moved]').forEach(function (el) {
+      moved.push({
+        label: labelOf(el),
+        act: el.dataset.act || '',
+        where: whereIs(el),
+        w: el.offsetWidth, h: el.offsetHeight,
+        tx: num(el.dataset.tx), ty: num(el.dataset.ty),
+        scale: num(el.dataset.scale || 1)
+      });
+    });
+    $$('.ue-split').forEach(function (el) {
+      comps.push({
+        kind: 'split',
+        dir: el.dataset.dir,
+        where: whereIs(el),
+        at: num(el.dataset.pos),
+        lst: el.dataset.lst || 'dashed',
+        lc: el.dataset.lc || '#16A34A'
+      });
+    });
+    // 分出来的区域块：只记上过色的，没上色的只报个数
+    var zones = $$('.ue-zone');
+    zones.forEach(function (el) {
+      if (!el.style.backgroundColor) return;
+      comps.push({
+        kind: 'zone',
+        where: whereIs(el),
+        name: el.dataset.zone || '',
+        bg: el.style.backgroundColor,
+        x: el.offsetLeft, y: el.offsetTop,
+        w: el.offsetWidth, h: el.offsetHeight
+      });
+    });
+    if (zones.length) comps.push({ kind: 'zone-count', count: zones.length });
+    return {
+      comps: comps,
+      edits: P.edits.slice(),
+      drags: D.drags.slice(),
+      moves: M.moves.slice(),
+      moved: moved
+    };
+  }
+
+  var API = {
+    setCanvasZoomHandler: setCanvasZoomHandler,
+    version: VERSION,
+    mount: mount,
+    undo: undo,
+    redo: redo,
+    setDrag: setDrag,
+    isDragOn: function () { return D.on; },
+    setMove: setMove,
+    isMoveOn: function () { return M.on; },
+    cutSelected: cutSelected,
+    cleanSlots: cleanSlots,
+    clipItems: function () {
+      return CLIP.items.map(function (it) {
+        return { label: it.label, w: it.w, h: it.h, placed: !!it.node.parentNode, ghost: !!it.ghost };
+      });
+    },
+    /* 单屏模式 */
+    setSingle: setSingle,
+    isSingleOn: isSingleOn,
+    showScreen: showScreen,
+    currentScreen: currentScreen,
+    findScreen: findScreen,
+    moveStage: function () { return M.stage; },
+    pushUndo: pushUndo,
+    openPanel: openPanel,
+    closePanel: closePanel,
+    togglePanel: togglePanel,
+    isPanelOpen: function () { return P.open; },
+    selectTarget: selectTarget,
+    selectPart: selectPart,
+    selectRegion: selectRegion,
+    pickRegion: pickRegion,
+    addPreset: addPreset,
+    applyLineStyle: applyLineStyle,
+    applyLineColor: applyLineColor,
+    deleteSelected: deleteSelected,
+    startMarquee: startMarquee,
+    applyColor: applyColor,
+    addComp: addComp,
+    addSplit: addSplit,
+    collect: collect,
+    snapshot: snapshot,
+    prototypeHtml: prototypeHtml,
+    exportHtml: exportHtml,
+    save: save,
+    /* 组件库 */
+    startPick: startPick,
+    stopPick: stopPick,
+    isPicking: function () { return KIT.picking; },
+    scanComponents: scanComponents,
+    addTemplate: addTemplate,
+    loadKit: function () { loadKit(); refreshKit(); return KIT; },
+    kit: function () { return KIT; },
+    setSplitPos: setSplitPos,
+    toast: toast,
+    cfg: CFG,
+    stack: function () {
+      return { undo: undoStack.length, redo: redoStack.length, top: undoStack.length ? undoStack[undoStack.length - 1].label : '' };
+    },
+    state: function () {
+      return { drags: D.drags.slice(), edits: P.edits.slice(), moves: M.moves.slice(),
+               comps: $$('.ue-comp').length, moveStage: M.stage };
+    },
+    _internal: {
+      snapDelta: snapDelta, gridSnap: gridSnap, axisLock: axisLock,
+      pickDragTarget: pickDragTarget, isDraggable: isDraggable,
+      selectPart: selectPart, nudge: nudge, setSplitPos: setSplitPos,
+      pickRegion: pickRegion, regionOf: regionOf, selectRegion: selectRegion,
+      rebuildZones: rebuildZones, deleteSelected: deleteSelected,
+      flash: flashEl, findScreen: findScreen, ONE: ONE, CFG: CFG
+    }
+  };
+
+  global.UIKit = API;
+  if (typeof module !== 'undefined' && module.exports) module.exports = API;
+
+})(typeof window !== 'undefined' ? window : this);
+/* @kernel-js:end */
+</script>
+<script id="shell-mount">
+(function () {
+  try {
+    UIKit.mount();
+  } catch (err) {
+    console.error('UIKit 挂载失败:', err);
+  }
+})();
+</script>
+<!-- @screens-manifest:begin -->
+<script id="ue-screens">window.__SCREENS__ = [{"title":"账号登录","group":"auth"},{"title":"账号注册","group":"auth"},{"title":"找回密码","group":"auth"},{"title":"学生团队打卡","group":"student"},{"title":"学生团队搜索","group":"student"},{"title":"学生提交图片","group":"student"},{"title":"老师团队总览","group":"teacher"},{"title":"老师班级统计","group":"teacher"},{"title":"老师任务管理","group":"teacher"},{"title":"负责人团队看板","group":"leader"},{"title":"系统管理员邀请码","group":"admin"}];</script>
+<!-- @screens-manifest:end -->
+</body>
+</html>
