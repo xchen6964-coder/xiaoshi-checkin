@@ -179,9 +179,11 @@
 
   async function render() {
     state.error = '';
-    if (state.view === 'login' || !state.session) return renderLogin();
+    // 未登录时也要能进注册和找回密码，不能一律打回登录页
+    if (state.view === 'login') return renderLogin();
     if (state.view === 'register') return renderRegister();
     if (state.view === 'forgot') return renderForgot();
+    if (!state.session) return renderLogin();
     if (state.view === 'unregistered') return renderUnregistered();
     app.innerHTML = appShell('<div class="loading-state"><span class="spinner"></span><p>正在读取数据…</p></div>');
     let body;
