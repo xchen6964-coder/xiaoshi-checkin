@@ -24,6 +24,18 @@
   function today() { return new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' }); }
   function timeLabel(value) { return String(value || '').slice(0, 5); }
   function dateLabel(value) { return value ? new Date(value + 'T00:00:00+08:00').toLocaleDateString('zh-CN', { timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric' }) : '—'; }
+  function tomorrow() {
+    const d = new Date(today() + 'T00:00:00Z');
+    d.setUTCDate(d.getUTCDate() + 1);
+    return d.toISOString().slice(0, 10);
+  }
+  function taskEditHint(plan) {
+    if (!plan) return '<div class="notice" style="margin-bottom:12px">发布后从所选开始日期生效；开始日期之前不会计入应打卡。</div>';
+    if (plan.starts_on > today()) {
+      return `<div class="notice" style="margin-bottom:12px">该任务尚未开始，本次修改会更新待生效版本，自 ${esc(dateLabel(plan.starts_on))} 00:00 生效。</div>`;
+    }
+    return `<div class="notice" style="margin-bottom:12px">保存后，标题、截止时间、星期和范围的修改将于 ${esc(dateLabel(tomorrow()))} 00:00 生效；今天及过去仍按原规则统计和打卡。</div>`;
+  }
   function pct(done, total) { return total ? (done * 100 / total).toFixed(1) + '%' : '—'; }
   function fmtDuration(seconds) {
     const mins = Math.max(0, Math.floor(Number(seconds || 0) / 60));
@@ -135,32 +147,17 @@
     state.team = null;
     state.studentFilter = '';
     if (!user) return;
-    const [profiles, admins] = await Promise.all([
-      query(cloud.database.from('campus_profiles').select('*').eq('auth_uid', user.id).limit(1)),
-      query(cloud.database.from('campus_system_admins').select('auth_uid').eq('auth_uid', user.id).limit(1))
-    ]);
-    state.profile = profiles[0] || null;
-    state.systemAdmin = admins.length > 0;
-    if (state.profile && state.profile.active) await loadMemberships();
-    if (state.systemAdmin) await loadAllVisibleTeams();
-    if (!state.systemAdmin && !state.profile) state.view = 'unregistered';
-  }
-  async function loadMemberships() {
-    if (!state.profile) return;
-    state.memberships = await readAll(() => cloud.database.from('campus_team_members').select('team_id,role,active').eq('profile_id', state.profile.id).eq('active', true).order('id'));
-    const ids = [...new Set(state.memberships.map((m) => m.team_id))];
-    state.teams = ids.length ? await readByIds('campus_teams', '*', 'id', ids, (q) => q.eq('hidden', false), [['id']]) : [];
-    state.teams.sort((a, b) => String(a.name).localeCompare(String(b.name), 'zh-CN') || String(a.id).localeCompare(String(b.id)));
-    const last = safeGet(teamStorageKey());
-    state.team = state.teams.find((t) => t.id === last) || state.teams[0] || null;
-  }
-  async function loadAllVisibleTeams() {
-    state.teams = await readAll(() => cloud.database.from('campus_teams').select('*').order('created_at', { ascending: false }).order('id'));
-    state.teams.sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0) || String(a.id).localeCompare(String(b.id)));
+    const context = await rpc('campus_my_context', { p_date: today() });
+    state.profile = context.profile || null;
+    state.systemAdmin = Boolean(context.system_admin);
+    state.memberships = (context.memberships || []).map((m) => ({ ...m, active: true }));
+    state.teams = (context.teams || []).slice().sort((a, b) =>
+      String(a.name).localeCompare(String(b.name), 'zh-CN') || String(a.id).localeCompare(String(b.id)));
     const key = teamStorageKey();
     const last = key ? safeGet(key) : '';
     state.team = state.teams.find((t) => t.id === last) || state.teams[0] || null;
     if (key && state.team) safeSet(key, state.team.id);
+    if (!state.systemAdmin && !state.profile) state.view = 'unregistered';
   }
   function safeGet(key) { try { return localStorage.getItem(key); } catch (_) { return null; } }
   function safeSet(key, value) { try { localStorage.setItem(key, value); } catch (_) { /* session remains usable */ } }
@@ -265,17 +262,37 @@
     const weekStart = new Date(day + 'T12:00:00+08:00');
     weekStart.setDate(weekStart.getDate() - ((weekStart.getDay() + 6) % 7));
     const start = weekStart.toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' });
-    const [members, classes, plans, checkins] = await Promise.all([
-      readAll(() => cloud.database.from('campus_team_members').select('*').eq('team_id', team.id).eq('active', true).order('id')),
-      readAll(() => cloud.database.from('campus_classes').select('*').eq('team_id', team.id).eq('active', true).order('name').order('id')),
+    const [context, board, plans, checkins] = await Promise.all([
+      rpc('campus_team_context', { p_team_id: team.id, p_date: day }),
+      rpc('campus_task_board', { p_team_id: team.id, p_date: day }),
       readAll(() => cloud.database.from('campus_task_plans').select('*').eq('team_id', team.id).order('created_at', { ascending: false }).order('id')),
       readAll(() => cloud.database.from('campus_checkins').select('*').eq('team_id', team.id).gte('checkin_date', start).lte('checkin_date', day).order('submitted_at', { ascending: false }).order('id'))
     ]);
-    const profiles = await readByIds('campus_profiles', 'id,display_name,account_type', 'id', members.map((m) => m.profile_id), null, [['id']]);
-    const classMembers = await readByIds('campus_class_members', '*', 'class_id', classes.map((c) => c.id), (q) => q.eq('active', true), [['class_id'], ['profile_id']]);
+    const members = (context.members || []).map((m) => ({
+      team_id: team.id, profile_id: m.profile_id, role: m.role,
+      display_name: m.display_name, class_id: m.class_id, active: true
+    }));
+    const classes = context.classes || [];
+    const classMembers = members.filter((m) => m.role === 'student' && m.class_id)
+      .map((m) => ({ class_id: m.class_id, profile_id: m.profile_id, active: true }));
+    const profiles = members.map((m) => ({ id: m.profile_id, display_name: m.display_name, account_type: m.role }));
     const plansShown = state.profile && state.profile.account_type === 'student' ? plans.filter((p) => p.state === 'active') : plans;
     const allItems = await readByIds('campus_task_items', '*', 'task_plan_id', plansShown.map((p) => p.id), null, [['task_plan_id'], ['position'], ['id']]);
     const items = allItems.filter((item) => item.active);
+    const rosterStudents = members.filter((m) => m.role === 'student').map((m) => ({
+      profile_id: m.profile_id, display_name: m.display_name, class_id: m.class_id, role: 'student'
+    }));
+    const boardPlans = (Array.isArray(board) ? board : []).map((plan) => Object.assign({}, plan, {
+      id: plan.id, starts_on: plan.starts_on || day, state: plan.state || 'active'
+    }));
+    const boardPlanById = Object.fromEntries(boardPlans.map((plan) => [plan.id, plan]));
+    const boardItemsByPlan = {};
+    boardPlans.forEach((plan) => {
+      boardItemsByPlan[plan.id] = (plan.items || []).map((item) => Object.assign({}, item, { task_plan_id: plan.id, active: true }));
+    });
+    const boardRecipients = new Map(boardPlans.map((plan) => [plan.id, (plan.recipients || []).map((row) => ({
+      profile_id: row.profile_id, display_name: row.display_name, role: 'student'
+    }))]));
     const photos = withPhotos && checkins.length ? await query(cloud.database.from('campus_checkin_photos').select('*').in('checkin_id', checkins.map((c) => c.id))) : [];
     const paths = photos.map((p) => p.thumb_path || p.path).filter(Boolean);
     const signed = paths.length ? await cloud.storage.createSignedUrlsFrom('campus-checkins', paths, 3600) : { data: [] };
@@ -292,7 +309,7 @@
     const itemsByPlan = {};
     items.forEach((item) => (itemsByPlan[item.task_plan_id] = itemsByPlan[item.task_plan_id] || []).push(item));
     const checkinByKey = Object.fromEntries(checkins.map((c) => [`${c.task_item_id}:${c.profile_id}:${c.checkin_date}`, c]));
-    return { team, day, members, classes, plans: plansShown, items, allItems, checkins, profiles, classMembers, photos, photoByCheckin, profileById, memberById, classById, planById, itemsByPlan, checkinByKey };
+    return { team, day, members, classes, plans: plansShown, items, allItems, checkins, profiles, classMembers, photos, photoByCheckin, profileById, memberById, classById, planById, itemsByPlan, checkinByKey, boardPlans, boardPlanById, boardItemsByPlan, boardRecipients, rosterStudents };
   }
   async function recipientsForPlans(ctx, plans) {
     const students = ctx.members.filter((m) => m.role === 'student');
@@ -321,13 +338,25 @@
   async function recipientsForPlan(ctx, plan) {
     return (await recipientsForPlans(ctx, [plan]))[0].recipients;
   }
+  async function effectiveAssignments(ctx, plans) {
+    const out = [];
+    for (const plan of plans) {
+      const recipients = ctx.boardRecipients && ctx.boardRecipients.has(plan.id)
+        ? ctx.boardRecipients.get(plan.id)
+        : await recipientsForPlan(ctx, plan);
+      out.push({ plan, recipients });
+    }
+    return out;
+  }
   async function currentExpected(ctx) {
-    const weekday = isoWeekday(ctx.day), plans = ctx.plans.filter((p) => p.state === 'active' && p.starts_on <= ctx.day);
+    const weekday = isoWeekday(ctx.day);
+    const plans = (ctx.boardPlans || []).filter((p) => p.state === 'active' && p.starts_on <= ctx.day);
+    const itemMap = ctx.boardItemsByPlan || ctx.itemsByPlan;
     let expected = 0, done = 0;
     const rows = [];
-    const assignments = await recipientsForPlans(ctx, plans);
+    const assignments = await effectiveAssignments(ctx, plans);
     for (const { plan, recipients } of assignments) {
-      const its = ctx.itemsByPlan[plan.id] || [];
+      const its = itemMap[plan.id] || [];
       const selected = its.filter((item) => (item.weekdays || []).includes(weekday));
       const target = selected.length * recipients.length;
       let completed = 0;
@@ -359,13 +388,13 @@
     const ctx = await teamContext();
     if (!ctx) return `<div class="card"><div class="empty">当前没有可查看的校园团队。</div></div>`;
     const progress = await currentExpected(ctx);
-    const students = ctx.members.filter((m) => m.role === 'student');
+    const students = (ctx.rosterStudents && ctx.rosterStudents.length) ? ctx.rosterStudents : ctx.members.filter((m) => m.role === 'student');
     if (role === 'student') {
-      const myPlans = ctx.plans.filter((p) => p.state === 'active' && p.starts_on <= ctx.day);
-      const myItems = ctx.items.filter((it) => myPlans.some((p) => p.id === it.task_plan_id) && (it.weekdays || []).includes(isoWeekday(ctx.day)));
+      const myPlans = (ctx.boardPlans || []).filter((p) => p.state === 'active' && p.starts_on <= ctx.day);
+      const myItems = myPlans.flatMap((p) => (ctx.boardItemsByPlan[p.id] || [])).filter((it) => (it.weekdays || []).includes(isoWeekday(ctx.day)));
       const myChecks = ctx.checkins.filter((c) => c.profile_id === state.profile.id && c.checkin_date === ctx.day);
       const cards = myItems.map((item) => {
-        const plan = ctx.planById[item.task_plan_id];
+        const plan = ctx.boardPlanById[item.task_plan_id] || ctx.planById[item.task_plan_id];
         const done = ctx.checkinByKey[`${item.id}:${state.profile.id}:${ctx.day}`];
         return `<div class="task-item-row"><div><strong>${esc(item.title)}</strong><div class="task-meta">${esc(plan && plan.title)} · ${esc(timeLabel(item.deadline_time))} 截止 · 周${(item.weekdays || []).map((n) => WEEK[n - 1]).join('、')}</div></div>${done ? `<span class="pill ${done.state === 'late' ? 'pill-warn' : ''}">${done.state === 'late' ? '补交 ' + fmtDuration(done.late_seconds) : '已打卡'}</span>` : `<button class="btn btn-sm btn-primary" data-act="open-checkin" data-item="${item.id}">上传图片</button>`}</div>`;
       }).join('');
@@ -378,9 +407,12 @@
   }
   async function missingToday(ctx, limit) {
     const weekday = isoWeekday(ctx.day), missing = [];
-    for (const plan of ctx.plans.filter((p) => p.state === 'active' && p.starts_on <= ctx.day)) {
-      const items = (ctx.itemsByPlan[plan.id] || []).filter((i) => (i.weekdays || []).includes(weekday));
-      const recipients = await recipientsForPlan(ctx, plan);
+    const plans = (ctx.boardPlans || []).filter((p) => p.state === 'active' && p.starts_on <= ctx.day);
+    for (const plan of plans) {
+      const items = (ctx.boardItemsByPlan[plan.id] || []).filter((i) => (i.weekdays || []).includes(weekday));
+      const recipients = ctx.boardRecipients && ctx.boardRecipients.has(plan.id)
+        ? ctx.boardRecipients.get(plan.id)
+        : await recipientsForPlan(ctx, plan);
       for (const member of recipients) {
         const outstanding = items.filter((i) => !ctx.checkinByKey[`${i.id}:${member.profile_id}:${ctx.day}`]);
         if (outstanding.length) missing.push({ member, plan, items: outstanding });
@@ -391,7 +423,7 @@
       const profile = ctx.profileById[x.member.profile_id];
       const classMember = ctx.classMembers.find((cm) => cm.profile_id === x.member.profile_id);
       const cl = classMember && ctx.classById[classMember.class_id];
-      return `<div class="member-row"><span><strong>${esc(profile ? profile.display_name : '学生')}</strong><small class="subtle"> · ${esc(cl ? cl.name : '未分班')}</small></span><span class="pill pill-muted">${esc(x.items.map((i) => i.title).join('、'))}</span></div>`;
+      return `<div class="member-row"><span><strong>${esc(profile ? profile.display_name : x.member.display_name || '学生')}</strong><small class="subtle"> · ${esc(cl ? cl.name : '未分班')}</small></span><span class="pill pill-muted">${esc(x.items.map((i) => i.title).join('、'))}</span></div>`;
     }).join('') + (missing.length > (limit || 30) ? `<p class="help">还有 ${missing.length - (limit || 30)} 条，使用导出查看完整名单。</p>` : '');
   }
   function renderRecentCheckins(ctx, max) {
@@ -446,22 +478,24 @@
     const empty = selectTeamBanner('班级打卡', '查看班级进度、成员及图片提交');
     if (empty) return empty;
     const ctx = await teamContext();
+    const classRoster = (ctx.rosterStudents || []).filter((m) => m.class_id);
     const membersByClass = {};
-    ctx.classMembers.forEach((m) => (membersByClass[m.class_id] = (membersByClass[m.class_id] || 0) + 1));
+    classRoster.forEach((m) => (membersByClass[m.class_id] = (membersByClass[m.class_id] || 0) + 1));
     const classOptions = ctx.classes.map((c) => `<option value="${c.id}" ${state.selectedClass === c.id ? 'selected' : ''}>${esc(c.name)} · ${esc(c.class_code)}</option>`).join('');
     const selected = ctx.classes.find((c) => c.id === state.selectedClass) || ctx.classes[0];
     const classRows = ctx.classes.map((c) => `<tr><td><strong>${esc(c.name)}</strong></td><td><span class="code">${esc(c.class_code)}</span></td><td>${membersByClass[c.id] || 0}</td><td><button class="btn btn-sm" data-act="copy" data-copy="${esc(c.class_code)}">复制代号</button></td></tr>`).join('');
     if (!selected) return `${pageHead('班级打卡', `${ctx.team.name} · 团队代号 ${ctx.team.team_code}`)}<section class="card"><div class="empty">当前团队还没有班级。${state.profile.account_type === 'teacher' ? '可以先创建班级。' : '请让老师创建班级。'}</div></section>${state.profile.account_type === 'teacher' ? classCreateForm(ctx.team.id) : ''}`;
-    const currentPlans = ctx.plans.filter((plan) => plan.state === 'active' && plan.starts_on <= ctx.day);
-    const currentAssignments = await recipientsForPlans(ctx, currentPlans);
-    const classRowsMembers = ctx.classMembers.filter((m) => m.class_id === selected.id).map((m) => {
+    const currentPlans = (ctx.boardPlans || []).filter((plan) => plan.state === 'active' && plan.starts_on <= ctx.day);
+    const currentAssignments = await effectiveAssignments(ctx, currentPlans);
+    const classRowsMembers = classRoster.filter((m) => m.class_id === selected.id).map((m) => {
       const p = ctx.profileById[m.profile_id];
       const assigned = currentAssignments.filter(({ recipients }) => recipients.some((recipient) => recipient.profile_id === m.profile_id)).map(({ plan }) => plan);
-      const done = assigned.reduce((n, plan) => n + (ctx.itemsByPlan[plan.id] || []).filter((i) => (i.weekdays || []).includes(isoWeekday(ctx.day)) && ctx.checkinByKey[`${i.id}:${m.profile_id}:${ctx.day}`]).length, 0);
-      const expected = assigned.reduce((n, plan) => n + (ctx.itemsByPlan[plan.id] || []).filter((i) => (i.weekdays || []).includes(isoWeekday(ctx.day))).length, 0);
-      return `<tr><td><strong>${esc(p ? p.display_name : '学生')}</strong></td><td>${expected ? `${done} / ${expected}` : '—'}</td><td>${expected ? pct(done, expected) : '—'}</td><td><button class="btn btn-sm" data-act="view-student-checkins" data-profile="${m.profile_id}">查看打卡</button></td></tr>`;
+      const done = assigned.reduce((n, plan) => n + (ctx.boardItemsByPlan[plan.id] || []).filter((i) => (i.weekdays || []).includes(isoWeekday(ctx.day)) && ctx.checkinByKey[`${i.id}:${m.profile_id}:${ctx.day}`]).length, 0);
+      const expected = assigned.reduce((n, plan) => n + (ctx.boardItemsByPlan[plan.id] || []).filter((i) => (i.weekdays || []).includes(isoWeekday(ctx.day))).length, 0);
+      return `<tr><td><strong>${esc(p ? p.display_name : m.display_name || '学生')}</strong></td><td>${expected ? `${done} / ${expected}` : '—'}</td><td>${expected ? pct(done, expected) : '—'}</td><td><button class="btn btn-sm" data-act="view-student-checkins" data-profile="${m.profile_id}">查看打卡</button></td></tr>`;
     }).join('');
-    const dayProgress = ctx.checkins.filter((c) => c.checkin_date === ctx.day && ctx.classMembers.some((cm) => cm.class_id === selected.id && cm.profile_id === c.profile_id));
+    const classProfileIds = new Set(classRoster.filter((m) => m.class_id === selected.id).map((m) => m.profile_id));
+    const dayProgress = ctx.checkins.filter((c) => c.checkin_date === ctx.day && classProfileIds.has(c.profile_id));
     return `${pageHead('班级打卡', `${ctx.team.name} · 团队代号 ${ctx.team.team_code}`, `<button class="btn" data-act="export-class" data-class="${selected.id}">导出班级统计</button><button class="btn btn-primary" data-act="navigate" data-view="tasks">布置班级任务</button>`)}<div class="filters"><label class="subtle" for="class-select">班级</label><select id="class-select" class="select" data-act="select-class">${classOptions}</select><input class="input" type="date" value="${esc(ctx.day)}" data-act="filter-date"></div>${statsCards([{ value: membersByClass[selected.id] || 0, label: '班级学生' }, { value: dayProgress.length, label: '今日打卡项' }, { value: ctx.classes.length, label: '团队班级数' }, { value: selected.class_code, label: '班级代号' }])}<section class="card"><div class="card-head"><h2>学生打卡明细</h2><span class="subtle">老师可查看本团队学生图片</span></div><div class="table-wrap"><table class="table"><thead><tr><th>学生</th><th>今日完成</th><th>完成率</th><th>操作</th></tr></thead><tbody>${classRowsMembers || '<tr><td colspan="4"><div class="empty">班级中还没有学生。</div></td></tr>'}</tbody></table></div></section><section class="card"><div class="card-head"><h2>班级管理</h2><span class="pill">${ctx.classes.length} 个班级</span></div><div class="table-wrap"><table class="table"><thead><tr><th>班级</th><th>班级代号</th><th>人数</th><th>操作</th></tr></thead><tbody>${classRows}</tbody></table></div></section>${state.profile.account_type === 'teacher' ? classCreateForm(ctx.team.id) : ''}`;
   }
   function classCreateForm(teamId) {
@@ -488,12 +522,14 @@
         const hidden = classId && (!clm || clm.class_id !== classId);
         return `<label data-plan-student data-class-id="${esc(clm ? clm.class_id : '')}" ${hidden ? 'hidden' : ''}><input type="checkbox" name="student_ids" value="${m.profile_id}" ${selectedStudentIds.has(m.profile_id) ? 'checked' : ''}> ${esc(p ? p.display_name : '学生')} <span class="subtle">${esc(cl ? cl.name : '未分班')}</span></label>`;
       }).join('');
-      return `${pageHead(plan ? '编辑任务' : '布置打卡任务', `${ctx.team.name} · 支持模块和单项任务`, '<button class="btn" data-act="cancel-task-edit">返回任务列表</button>')}<form data-form="task-plan" data-plan="${plan ? plan.id : ''}"><section class="card"><div class="form-grid">${input('plan_title', '任务名称', plan ? plan.title : '', { required: true, max: 120, placeholder: '例如：助教拉练' })}<div class="field"><label for="plan_scope">布置对象</label><select id="plan_scope" name="scope" class="select" data-act="scope-change"><option value="team" ${!plan || plan.scope === 'team' ? 'selected' : ''}>全校园团队</option><option value="class" ${plan && plan.scope === 'class' ? 'selected' : ''}>一个班级</option><option value="selected_students" ${plan && plan.scope === 'selected_students' ? 'selected' : ''}>班级中的指定学生</option></select></div><div class="field scope-class ${plan && plan.scope !== 'team' ? '' : 'hidden'}"><label for="class_id">班级</label><select class="select" id="class_id" name="class_id" data-act="plan-class" ${plan && plan.scope !== 'team' ? 'required' : ''}><option value="">选择班级</option>${classes}</select></div><div class="field"><label for="starts_on">开始日期</label><input class="input" id="starts_on" name="starts_on" type="date" required value="${esc(plan ? plan.starts_on : today())}"></div><div class="field full scope-students ${plan && plan.scope === 'selected_students' ? '' : 'hidden'}"><label>选择学生</label><div class="student-checks">${students || '<span class="help">团队中还没有学生。</span>'}</div></div></div></section><section class="card"><div class="card-head"><h2>子打卡项目</h2><button class="btn btn-sm btn-soft" type="button" data-act="add-task-item">＋ 添加子打卡</button></div><div id="task-items">${items.map((it, i) => taskItemEditor(it, i)).join('')}</div><p class="help">每项分别设置截止时间和每周打卡日。图片打卡截止后 24 小时内可以补交。</p></section><div class="btn-row" style="margin-top:12px">${primaryButton(plan ? '保存修改' : '发布任务', 'save-task-plan')}<button class="btn" type="button" data-act="cancel-task-edit">取消</button></div></form>`;
+      return `${pageHead(plan ? '编辑任务' : '布置打卡任务', `${ctx.team.name} · 支持模块和单项任务`, '<button class="btn" data-act="cancel-task-edit">返回任务列表</button>')}${taskEditHint(plan)}<form data-form="task-plan" data-plan="${plan ? plan.id : ''}"><section class="card"><div class="form-grid">${input('plan_title', '任务名称', plan ? plan.title : '', { required: true, max: 120, placeholder: '例如：助教拉练' })}<div class="field"><label for="plan_scope">布置对象</label><select id="plan_scope" name="scope" class="select" data-act="scope-change"><option value="team" ${!plan || plan.scope === 'team' ? 'selected' : ''}>全校园团队</option><option value="class" ${plan && plan.scope === 'class' ? 'selected' : ''}>一个班级</option><option value="selected_students" ${plan && plan.scope === 'selected_students' ? 'selected' : ''}>班级中的指定学生</option></select></div><div class="field scope-class ${plan && plan.scope !== 'team' ? '' : 'hidden'}"><label for="class_id">班级</label><select class="select" id="class_id" name="class_id" data-act="plan-class" ${plan && plan.scope !== 'team' ? 'required' : ''}><option value="">选择班级</option>${classes}</select></div><div class="field"><label for="starts_on">开始日期</label><input class="input" id="starts_on" name="starts_on" type="date" required value="${esc(plan ? plan.starts_on : today())}"></div><div class="field full scope-students ${plan && plan.scope === 'selected_students' ? '' : 'hidden'}"><label>选择学生</label><div class="student-checks">${students || '<span class="help">团队中还没有学生。</span>'}</div></div></div></section><section class="card"><div class="card-head"><h2>子打卡项目</h2><button class="btn btn-sm btn-soft" type="button" data-act="add-task-item">＋ 添加子打卡</button></div><div id="task-items">${items.map((it, i) => taskItemEditor(it, i)).join('')}</div><p class="help">每项分别设置截止时间和每周打卡日。图片打卡截止后 24 小时内可以补交。</p></section><div class="btn-row" style="margin-top:12px">${primaryButton(plan ? '保存修改' : '发布任务', 'save-task-plan')}<button class="btn" type="button" data-act="cancel-task-edit">取消</button></div></form>`;
     }
     const rows = ctx.plans.map((plan) => {
       const items = ctx.itemsByPlan[plan.id] || [];
+      const effective = ctx.boardPlanById[plan.id];
+      const pending = effective && effective.pending_from ? effective.pending_from : '';
       const label = ({ active: '進行中', withdrawn: '已撤回', ended: '已结束', hidden: '已删除（隐藏）' })[plan.state] || plan.state;
-      return `<article class="task-card"><div class="card-head"><div><h3>${esc(plan.title)}</h3><div class="task-meta">${esc(planScopeName(plan, ctx))} · ${items.length} 项 · 开始 ${dateLabel(plan.starts_on)}</div></div><span class="pill ${plan.state === 'active' ? '' : 'pill-muted'}">${esc(label.replace('進', '进'))}</span></div>${items.map((it) => `<div class="task-item-row"><span>${esc(it.title)}</span><span class="task-meta">${esc(timeLabel(it.deadline_time))} 截止 · 周${(it.weekdays || []).map((d) => WEEK[d - 1]).join('、')}</span></div>`).join('')}<div class="btn-row" style="margin-top:9px">${plan.state === 'active' ? `<button class="btn btn-sm" data-act="edit-plan" data-plan="${plan.id}">编辑</button><button class="btn btn-sm" data-act="task-action" data-action="withdraw" data-plan="${plan.id}">撤回任务</button><button class="btn btn-sm" data-act="task-action" data-action="end" data-plan="${plan.id}">结束任务</button><button class="btn btn-sm btn-danger" data-act="task-action" data-action="delete" data-plan="${plan.id}">删除（隐藏）</button>` : ''}</div></article>`;
+      return `<article class="task-card"><div class="card-head"><div><h3>${esc(plan.title)}</h3><div class="task-meta">${esc(planScopeName(plan, ctx))} · ${items.length} 项 · 开始 ${dateLabel(plan.starts_on)}</div></div><span class="pill ${plan.state === 'active' ? '' : 'pill-muted'}">${esc(label.replace('進', '进'))}</span>${pending ? `<span class="pill pill-warn">待生效 ${esc(dateLabel(pending))}</span>` : ''}</div>${pending ? `<div class="notice" style="margin-bottom:9px">今天及之前仍按「${esc(effective.title || plan.title)}」的规则；本次修改自 ${esc(dateLabel(pending))} 00:00 起统计和打卡。</div>` : ''}${items.map((it) => `<div class="task-item-row"><span>${esc(it.title)}</span><span class="task-meta">${esc(timeLabel(it.deadline_time))} 截止 · 周${(it.weekdays || []).map((d) => WEEK[d - 1]).join('、')}</span></div>`).join('')}<div class="btn-row" style="margin-top:9px">${plan.state === 'active' ? `<button class="btn btn-sm" data-act="edit-plan" data-plan="${plan.id}">编辑</button><button class="btn btn-sm" data-act="task-action" data-action="withdraw" data-plan="${plan.id}">撤回任务</button><button class="btn btn-sm" data-act="task-action" data-action="end" data-plan="${plan.id}">结束任务</button><button class="btn btn-sm btn-danger" data-act="task-action" data-action="delete" data-plan="${plan.id}">删除（隐藏）</button>` : ''}</div></article>`;
     }).join('');
     const currentClasses = ctx.classes.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
     return `${pageHead('任务管理', `${ctx.team.name} · ${ctx.team.team_code}`, `<button class="btn btn-primary" data-act="new-plan">＋ 布置任务</button>`)}<section class="card"><div class="card-head"><h2>已布置任务</h2><span class="pill">${ctx.plans.length} 个任务模块</span></div>${rows || '<div class="empty">还没有任务计划。布置任务后，学生会在团队页面看到需要打卡的项目。</div>'}</section>${role === 'teacher' ? `<section class="card"><div class="card-head"><h2>班级管理</h2><button class="btn btn-sm" data-act="navigate" data-view="classes">查看班级</button></div><form data-form="create-class" class="btn-row"><input type="hidden" name="team_id" value="${ctx.team.id}"><input class="input" name="class_name" required maxlength="80" placeholder="输入新班级名称"><button class="btn btn-primary" type="submit" data-act="form-submit">创建并生成班级代号</button></form></section>` : ''}`;
@@ -522,117 +558,89 @@
     if (!ctx.members.some((m) => m.profile_id === state.studentFilter)) { state.studentFilter = ''; return ''; }
     return state.studentFilter;
   }
+  function reportRange() {
+    return { start: state.reportStart || today(), end: state.reportEnd || today() };
+  }
+  function reportSpan(start, end) {
+    return Math.round((new Date(end + 'T12:00:00+08:00') - new Date(start + 'T12:00:00+08:00')) / 86400000) + 1;
+  }
+  async function fetchReportRows(ctx, start, end, classId, studentId, kind, maxRows) {
+    const pageSize = 500;
+    const out = [];
+    let cursorDate = null, cursorKey = null;
+    for (;;) {
+      const page = await rpc('campus_report_rows', {
+        p_team_id: ctx.team.id, p_start: start, p_end: end,
+        p_class_id: classId || null, p_profile_id: studentId || null,
+        p_kind: kind || null, p_cursor_date: cursorDate, p_cursor_key: cursorKey,
+        p_page_size: pageSize
+      });
+      const rows = Array.isArray(page) ? page : [];
+      out.push(...rows);
+      if (rows.length < pageSize) break;
+      const last = rows[rows.length - 1];
+      cursorDate = last.row_date;
+      cursorKey = last.row_key;
+      if (out.length > 200000) throw new Error('报表超过 20 万行，请缩短日期范围');
+      if (maxRows && out.length >= maxRows) break;
+    }
+    return maxRows ? out.slice(0, maxRows) : out;
+  }
+  function reportRowStatus(row) {
+    if (row.kind === 'missing') return '未完成';
+    if (row.kind === 'fact') return '基线前事实';
+    if (row.kind === 'late') return '补交';
+    return '按时';
+  }
   async function renderReports() {
     if (!state.team) return selectTeamBanner('统计与导出', '按团队、班级和日期查看打卡');
-    const start = state.reportStart || today(), end = state.reportEnd || today();
-    if ((new Date(end) - new Date(start)) / 86400000 > 92) return `${pageHead('统计与导出', '一次最多统计 92 天')}<section class="card"><p class="inline-error">所选时间范围超过 92 天，请缩短日期范围。</p><button class="btn" data-act="reset-report-range">重设为今天</button></section>`;
+    const { start, end } = reportRange();
     if (start > end) return `${pageHead('统计与导出', '开始日期必须早于结束日期')}<section class="card"><p class="inline-error">日期范围无效。</p><button class="btn" data-act="reset-report-range">重设为今天</button></section>`;
+    if (reportSpan(start, end) > 92) return `${pageHead('统计与导出', '一次最多统计 92 天（含首尾）')}<section class="card"><p class="inline-error">所选时间范围超过 92 天，请缩短日期范围。</p><button class="btn" data-act="reset-report-range">重设为今天</button></section>`;
     const ctx = await teamContext(state.team.id, end, { withPhotos: false });
     const classFilter = state.reportClass || '';
     const filterStudent = reportStudentFilter(ctx);
     const filterProfile = filterStudent ? ctx.profileById[filterStudent] : null;
-    const assignments = await reportAssignments(ctx, classFilter, start, end, filterStudent);
-    const allCheckins = await readAll(() => cloud.database.from('campus_checkins').select('*').eq('team_id', ctx.team.id).gte('checkin_date', start).lte('checkin_date', end).order('checkin_date').order('submitted_at').order('id'));
-    const isAssignedCheckin = assignedCheckinFilter(ctx, assignments);
-    const checkins = allCheckins.filter(isAssignedCheckin);
-    let expected = 0, done = 0;
-    const itemTotals = [];
-    for (const { plan, recipients } of assignments) {
-      const planItems = ctx.itemsByPlan[plan.id] || [];
-      let itemExpected = 0, itemDone = 0;
-      const terminalDay = planTerminalDay(plan);
-      const dates = datesBetween(start, end).filter((d) => d >= plan.starts_on && (!terminalDay || d <= terminalDay));
-      for (const d of dates) {
-        const wd = isoWeekday(d);
-        const dueItems = planItems.filter((i) => (i.weekdays || []).includes(wd) && taskDueBeforePlanTerminal(plan, i, d));
-        itemExpected += dueItems.length * recipients.length;
-        for (const it of dueItems) {
-          for (const member of recipients) {
-            if (checkins.some((c) => c.task_item_id === it.id && c.profile_id === member.profile_id && c.checkin_date === d)) itemDone += 1;
-          }
-        }
-      }
-      expected += itemExpected; done += itemDone;
-      itemTotals.push({ plan, expected: itemExpected, done: itemDone, recipients, items: planItems });
-    }
-    const missing = await missingInRange(ctx, assignments, checkins, start, end, classFilter);
-    const classOptions = ctx.classes.map((c) => `<option value="${c.id}" ${classFilter === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
-    const planTable = itemTotals.map((row) => `<tr><td><strong>${esc(row.plan.title)}</strong></td><td>${esc(planScopeName(row.plan, ctx))}</td><td>${row.expected}</td><td>${row.done}</td><td>${Math.max(0, row.expected - row.done)}</td><td>${pct(row.done, row.expected)}</td><td>${row.recipients.length}</td></tr>`).join('');
-    const missingTable = missing.slice(0, 150).map((x) => `<tr><td>${dateLabel(x.date)}</td><td>${esc(x.name)}</td><td>${esc(x.className)}</td><td>${esc(x.task)}</td></tr>`).join('');
-    const lateCount = checkins.filter((c) => c.state === 'late').length;
-    return `${pageHead('统计与导出', `${ctx.team.name} · ${ctx.team.team_code}`, `<button class="btn btn-primary" data-act="export-report">导出当前统计 CSV</button>`)}<section class="card"><div class="filters"><label class="subtle">日期</label><input class="input" type="date" data-act="report-start" value="${esc(start)}"><span class="subtle">至</span><input class="input" type="date" data-act="report-end" value="${esc(end)}"><label class="subtle">班级</label><select class="select" data-act="report-class"><option value="">全部班级</option>${classOptions}</select>${filterStudent ? `<span class="pill">指定学生：${esc(filterProfile ? filterProfile.display_name : '学生')}</span><button class="btn btn-sm" data-act="clear-student-filter">查看全团队</button>` : ''}<button class="btn btn-sm" data-act="apply-report">查询</button></div></section>${statsCards([{ value: expected, label: '应打卡项' }, { value: done, label: '已打卡项' }, { value: pct(done, expected), label: '完成率' }, { value: lateCount, label: '补交记录' }])}<section class="card"><div class="card-head"><h2>各任务完成情况</h2></div><div class="table-wrap"><table class="table"><thead><tr><th>任务模块</th><th>布置范围</th><th>应打卡</th><th>已完成</th><th>未完成</th><th>完成率</th><th>人数</th></tr></thead><tbody>${planTable || '<tr><td colspan="7"><div class="empty">所选范围内没有已发布任务。</div></td></tr>'}</tbody></table></div></section><section class="card"><div class="card-head"><h2>未打卡名单</h2><span class="pill pill-muted">${missing.length} 条</span></div><div class="table-wrap"><table class="table"><thead><tr><th>日期</th><th>学生</th><th>班级</th><th>未完成任务</th></tr></thead><tbody>${missingTable || '<tr><td colspan="4"><div class="empty">所选范围内没有未打卡项。</div></td></tr>'}</tbody></table></div>${missing.length > 150 ? `<p class="help">页面显示前 150 条；导出的 CSV 包含全部 ${missing.length} 条。</p>` : ''}</section><section class="card"><div class="card-head"><h2>补交记录</h2></div>${lateCount ? `<div class="table-wrap"><table class="table"><thead><tr><th>日期</th><th>学生</th><th>任务</th><th>超时时长</th><th>提交时间</th></tr></thead><tbody>${checkins.filter((c) => c.state === 'late').slice(0, 100).map((c) => { const p = ctx.profileById[c.profile_id]; const it = ctx.items.find((i) => i.id === c.task_item_id); return `<tr><td>${dateLabel(c.checkin_date)}</td><td>${esc(p ? p.display_name : '学生')}</td><td>${esc(it ? it.title : c.task_title)}</td><td>${fmtDuration(c.late_seconds)}</td><td>${new Date(c.submitted_at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}</td></tr>`; }).join('')}</tbody></table></div>` : '<div class="empty">所选范围没有补交记录。</div>'}</section>`;
-  }
-  async function reportAssignments(ctx, classId, start, end, studentId) {
-    const classProfileIds = classId
-      ? new Set(ctx.classMembers.filter((member) => member.class_id === classId).map((member) => member.profile_id))
-      : null;
-    const studentProfile = studentId || '';
-    const plans = ctx.plans.filter((item) => {
-      const terminalDay = planTerminalDay(item);
-      return item.starts_on <= end && (!terminalDay || terminalDay >= start);
+    const data = await rpc('campus_report_overview', {
+      p_team_id: ctx.team.id, p_start: start, p_end: end,
+      p_class_id: classFilter || null, p_profile_id: filterStudent || null
     });
-    const assignments = await recipientsForPlans(ctx, plans);
-    return assignments.map(({ plan, recipients }) => ({
-      plan,
-      recipients: recipients.filter((member) => (!classProfileIds || classProfileIds.has(member.profile_id)) && (!studentProfile || member.profile_id === studentProfile))
-    })).filter(({ recipients }) => (!classId && !studentProfile) || recipients.length > 0);
+    const complete = data.complete;
+    const incomplete = data.incomplete;
+    const missingRows = complete ? await fetchReportRows(ctx, start, end, classFilter, filterStudent, 'missing', 150) : [];
+    const lateRows = complete ? await fetchReportRows(ctx, start, end, classFilter, filterStudent, 'late', 100) : [];
+    const classOptions = ctx.classes.map((c) => `<option value="${c.id}" ${classFilter === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
+    const planTable = complete && complete.plans.length
+      ? complete.plans.map((row) => `<tr><td><strong>${esc(row.title)}</strong></td><td>${row.expected}</td><td>${row.done}</td><td>${row.missing}</td><td>${pct(row.done, row.expected)}</td></tr>`).join('')
+      : '<tr><td colspan="5"><div class="empty">完整统计区间内没有应打卡任务。</div></td></tr>';
+    const missingTable = missingRows.map((row) => `<tr><td>${dateLabel(row.row_date)}</td><td>${esc(row.display_name || '学生')}</td><td>${esc(row.class_name || '未分班')}</td><td>${esc(row.item_title || row.task_title || '')}</td></tr>`).join('');
+    const lateTable = lateRows.map((row) => `<tr><td>${dateLabel(row.row_date)}</td><td>${esc(row.display_name || '学生')}</td><td>${esc(row.item_title || row.task_title || '')}</td><td>${fmtDuration(row.late_seconds)}</td><td>${row.submitted_at ? new Date(row.submitted_at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) : ''}</td></tr>`).join('');
+    const segments = (data.segments || []).map((seg) => `${dateLabel(seg.from)}–${dateLabel(seg.to)} ${seg.complete ? '完整统计' : '历史规则不完整，仅展示打卡事实'}`).join('；');
+    const classIncomplete = data.incomplete && data.incomplete.class_attribution === 'incomplete'
+      ? ' 按班级筛选不包含基线前事实：当时的班级归属没有证据，不按今天的班级倒推。'
+      : '';
+    const completeness = `<div class="notice" style="margin-bottom:12px">${data.incomplete ? `基线 ${dateLabel(data.baseline)} 之前不补算应打卡、完成率和未打卡名单。` : `精确统计自 ${dateLabel(data.baseline)} 起。`}${classIncomplete}${segments ? ` 区间：${segments}。` : ''}跨基线时完成率只按完整区间计算。</div>`;
+    const cards = complete
+      ? [{ value: complete.expected, label: '应打卡项' }, { value: complete.done, label: '已打卡项' }, { value: pct(complete.done, complete.expected), label: '完整区间完成率' }, { value: complete.missing, label: '未完成项' }]
+      : [{ value: incomplete ? incomplete.facts : 0, label: '基线前打卡事实' }, { value: incomplete ? incomplete.students : 0, label: '涉及学生' }, { value: incomplete ? incomplete.days : 0, label: '有记录天数' }, { value: '—', label: '应打卡/完成率不补算' }];
+    return `${pageHead('统计与导出', `${ctx.team.name} · ${ctx.team.team_code}`, '<button class="btn btn-primary" data-act="export-report">导出当前统计 CSV</button>')}<section class="card"><div class="filters"><label class="subtle">日期</label><input class="input" type="date" data-act="report-start" value="${esc(start)}"><span class="subtle">至</span><input class="input" type="date" data-act="report-end" value="${esc(end)}"><label class="subtle">班级</label><select class="select" data-act="report-class"><option value="">全部班级</option>${classOptions}</select>${filterStudent ? `<span class="pill">指定学生：${esc(filterProfile ? filterProfile.display_name : '学生')}</span><button class="btn btn-sm" data-act="clear-student-filter">查看全团队</button>` : ''}<button class="btn btn-sm" data-act="apply-report">查询</button></div>${completeness}</section>${statsCards(cards)}<section class="card"><div class="card-head"><h2>各任务完成情况</h2>${complete ? `<span class="pill">完整区间 ${dateLabel(complete.from)}–${dateLabel(complete.to)}</span>` : '<span class="pill pill-muted">基线前无应打卡推算</span>'}</div><div class="table-wrap"><table class="table"><thead><tr><th>任务模块</th><th>应打卡</th><th>已完成</th><th>未完成</th><th>完成率</th></tr></thead><tbody>${planTable}</tbody></table></div></section><section class="card"><div class="card-head"><h2>未打卡名单</h2><span class="pill pill-muted">${complete ? complete.missing : 0} 条</span></div><div class="table-wrap"><table class="table"><thead><tr><th>日期</th><th>学生</th><th>班级</th><th>未完成任务</th></tr></thead><tbody>${missingTable || `<tr><td colspan="4"><div class="empty">${complete ? '完整区间内没有未打卡项。' : '基线前只显示已有打卡事实，不生成未打卡名单。'}</div></td></tr>`}</tbody></table></div>${complete && complete.missing > 150 ? `<p class="help">页面显示前 150 条；导出的 CSV 包含全部 ${complete.missing} 条。</p>` : ''}</section><section class="card"><div class="card-head"><h2>补交记录</h2><span class="pill pill-muted">${complete ? complete.late_count : 0} 条</span></div>${lateTable ? `<div class="table-wrap"><table class="table"><thead><tr><th>日期</th><th>学生</th><th>任务</th><th>超时时长</th><th>提交时间</th></tr></thead><tbody>${lateTable}</tbody></table></div>` : '<div class="empty">完整区间没有补交记录。</div>'}</section>`;
   }
-  function assignedCheckinFilter(ctx, assignments) {
-    const itemById = new Map((ctx.allItems || ctx.items).map((item) => [item.id, item]));
-    const recipientsByPlan = new Map(assignments.map(({ plan, recipients }) => [plan.id, new Set(recipients.map((member) => member.profile_id))]));
-    const assignmentByPlan = new Map(assignments.map((assignment) => [assignment.plan.id, assignment]));
-    return (checkin) => {
-      const item = itemById.get(checkin.task_item_id);
-      const recipients = item && recipientsByPlan.get(item.task_plan_id);
-      const assignment = item && assignmentByPlan.get(item.task_plan_id);
-      const terminalAt = assignment && planTerminalAt(assignment.plan);
-      const beforeTerminal = !terminalAt || new Date(checkin.submitted_at) <= terminalAt;
-      return Boolean(recipients && recipients.has(checkin.profile_id) && beforeTerminal);
-    };
+  async function reportCsvRows(ctx, start, end, classId, studentId, kind) {
+    const rows = await fetchReportRows(ctx, start, end, classId, studentId, kind, null);
+    const head = ['日期', '学生', '班级', '任务', '状态', '超时秒数', '提交时间', '完整性', '任务模块'];
+    const body = rows.map((row) => [
+      row.row_date,
+      row.display_name || '',
+      row.class_name || '未分班',
+      row.item_title || row.task_title || '',
+      reportRowStatus(row),
+      row.kind === 'late' ? row.late_seconds : '',
+      row.submitted_at ? new Date(row.submitted_at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) : '',
+      row.complete ? '完整' : '历史不完整',
+      row.task_title || ''
+    ]);
+    return { head, body };
   }
-  function planTerminalAt(plan) {
-    const times = [plan.withdrawn_at, plan.ended_at, plan.hidden_at]
-      .filter(Boolean).map((value) => new Date(value)).filter((value) => !Number.isNaN(value.getTime()));
-    return times.length ? new Date(Math.min(...times.map((value) => value.getTime()))) : null;
-  }
-  function planTerminalDay(plan) {
-    const terminalAt = planTerminalAt(plan);
-    return terminalAt ? terminalAt.toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' }) : '';
-  }
-  function taskDueBeforePlanTerminal(plan, item, date) {
-    const terminalAt = planTerminalAt(plan);
-    if (!terminalAt) return true;
-    const dueAt = new Date(`${date}T${timeLabel(item.deadline_time)}:00+08:00`);
-    return !Number.isNaN(dueAt.getTime()) && dueAt <= terminalAt;
-  }
-  async function missingInRange(ctx, assignments, checkins, start, end, classId) {
-    const list = [];
-    const completed = new Set(checkins.map((checkin) => `${checkin.task_item_id}:${checkin.profile_id}:${checkin.checkin_date}`));
-    const dates = datesBetween(start, end);
-    for (const { plan, recipients } of assignments) {
-      const items = ctx.itemsByPlan[plan.id] || [];
-      const terminalDay = planTerminalDay(plan);
-      for (const d of dates.filter((date) => date >= plan.starts_on && (!terminalDay || date <= terminalDay))) {
-        const wd = isoWeekday(d);
-        for (const item of items.filter((i) => (i.weekdays || []).includes(wd) && taskDueBeforePlanTerminal(plan, i, d))) {
-          for (const member of recipients) {
-            if (completed.has(`${item.id}:${member.profile_id}:${d}`)) continue;
-            const classMember = ctx.classMembers.find((m) => m.profile_id === member.profile_id && (!classId || m.class_id === classId));
-            const cl = classMember && ctx.classById[classMember.class_id];
-            const p = ctx.profileById[member.profile_id];
-            list.push({ date: d, name: p ? p.display_name : '学生', className: cl ? cl.name : '未分班', task: item.title, profileId: member.profile_id, itemId: item.id });
-          }
-        }
-      }
-    }
-    return list;
-  }
-  function datesBetween(start, end) {
-    const out = [], d = new Date(start + 'T12:00:00+08:00'), last = new Date(end + 'T12:00:00+08:00');
-    while (d <= last && out.length <= 93) { out.push(d.toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' })); d.setDate(d.getDate() + 1); }
-    return out;
-  }
-
   function formData(form) { return Object.fromEntries(new FormData(form).entries()); }
   function buttonBusy(button, label) { if (!button) return () => {}; const before = button.textContent; button.disabled = true; button.textContent = label || '处理中…'; return () => { button.disabled = false; button.textContent = before; }; }
   function currentTeamRole(teamId) { const row = state.memberships.find((m) => m.team_id === teamId && m.active); return row && row.role; }
@@ -649,39 +657,25 @@
   function filenameDate(value) { return String(value || today()).replace(/-/g, ''); }
   async function exportReport(classId) {
     if (!state.team) throw new Error('请先选择校园团队');
-    const start = state.reportStart || today(), end = state.reportEnd || today();
+    const { start, end } = reportRange();
+    if (reportSpan(start, end) > 92) throw new Error('一次最多统计 92 天（含首尾）');
     const ctx = await teamContext(state.team.id, end, { withPhotos: false });
     const scopeClassId = classId || '';
     const studentId = reportStudentFilter(ctx);
-    const assignments = await reportAssignments(ctx, scopeClassId, start, end, studentId);
-    const allCheckins = await readAll(() => cloud.database.from('campus_checkins').select('*').eq('team_id', ctx.team.id).gte('checkin_date', start).lte('checkin_date', end).order('checkin_date').order('submitted_at').order('id'));
-    const checkins = allCheckins.filter(assignedCheckinFilter(ctx, assignments));
-    const missing = await missingInRange(ctx, assignments, checkins, start, end, scopeClassId);
-    const head = ['日期', '学生', '班级', '任务', '状态', '超时秒数', '超时时长', '提交时间'];
-    const rows = [head];
-    checkins.forEach((c) => {
-      const p = ctx.profileById[c.profile_id];
-      const item = ctx.allItems.find((i) => i.id === c.task_item_id);
-      const classMember = ctx.classMembers.find((m) => m.profile_id === c.profile_id && (!scopeClassId || m.class_id === scopeClassId));
-      const cl = classMember && ctx.classById[classMember.class_id];
-      rows.push([c.checkin_date, p ? p.display_name : '', cl ? cl.name : '未分班', item ? item.title : c.task_title, c.state === 'late' ? '补交' : '按时', c.late_seconds, c.state === 'late' ? fmtDuration(c.late_seconds) : '', new Date(c.submitted_at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })]);
-    });
-    missing.forEach((m) => rows.push([m.date, m.name, m.className, m.task, '未完成', '', '', '']));
-    downloadCsv(`校园团队打卡-${filenameDate(start)}-${filenameDate(end)}.csv`, rows);
-    notify('统计已导出');
+    const { head, body } = await reportCsvRows(ctx, start, end, scopeClassId, studentId, null);
+    downloadCsv(`校园团队打卡-${filenameDate(start)}-${filenameDate(end)}.csv`, [head, ...body]);
+    notify(`统计已导出（${body.length} 行）`);
   }
   async function exportMissing() {
-    const start = state.reportStart || today(), end = state.reportEnd || today();
     if (!state.team) throw new Error('请先选择校园团队');
+    const { start, end } = reportRange();
+    if (reportSpan(start, end) > 92) throw new Error('一次最多统计 92 天（含首尾）');
     const ctx = await teamContext(state.team.id, end, { withPhotos: false });
     const classId = state.view === 'classes' ? state.selectedClass || '' : state.view === 'reports' ? state.reportClass || '' : '';
     const studentId = reportStudentFilter(ctx);
-    const assignments = await reportAssignments(ctx, classId, start, end, studentId);
-    const allCheckins = await readAll(() => cloud.database.from('campus_checkins').select('*').eq('team_id', ctx.team.id).gte('checkin_date', start).lte('checkin_date', end).order('checkin_date').order('submitted_at').order('id'));
-    const checkins = allCheckins.filter(assignedCheckinFilter(ctx, assignments));
-    const missing = await missingInRange(ctx, assignments, checkins, start, end, classId);
-    downloadCsv(`未打卡名单-${filenameDate(start)}-${filenameDate(end)}.csv`, [['日期','学生','班级','任务'], ...missing.map((m) => [m.date,m.name,m.className,m.task])]);
-    notify(`已导出 ${missing.length} 条未完成记录`);
+    const { head, body } = await reportCsvRows(ctx, start, end, classId, studentId, 'missing');
+    downloadCsv(`未打卡名单-${filenameDate(start)}-${filenameDate(end)}.csv`, [head, ...body]);
+    notify(`已导出 ${body.length} 条未完成记录`);
   }
   async function compressImage(file, maxEdge, quality) {
     if (!file || !/^image\/(jpeg|png|webp)$/i.test(file.type)) throw new Error('请选择 JPG、PNG 或 WebP 图片');
@@ -699,11 +693,12 @@
   }
   async function renderStudentSubmit() {
     if (!state.team || !state.checkinItemId) return renderDashboard();
-    const ctx = await teamContext();
-    const item = ctx.items.find((i) => i.id === state.checkinItemId);
-    if (!item) return `${pageHead('上传图片', '任务不存在或已结束')}<button class="btn" data-act="navigate" data-view="dashboard">返回</button>`;
-    const plan = ctx.planById[item.task_plan_id];
     const day = state.checkinDate || today();
+    const ctx = await teamContext(state.team.id, day);
+    const item = Object.values(ctx.boardItemsByPlan || {}).flat().find((i) => i.id === state.checkinItemId)
+      || ctx.items.find((i) => i.id === state.checkinItemId);
+    if (!item) return `${pageHead('上传图片', '任务不存在或已结束')}<button class="btn" data-act="navigate" data-view="dashboard">返回</button>`;
+    const plan = ctx.boardPlanById[item.task_plan_id] || ctx.planById[item.task_plan_id];
     const previews = state.pendingPhotos.map((file, i) => `<figure class="photo-card"><img src="${esc(URL.createObjectURL(file))}" alt="待上传图片"><figcaption>图片 ${i + 1} · ${esc((file.size / 1024 / 1024).toFixed(1))} MB</figcaption></figure>`).join('');
     return `${pageHead('上传打卡图片', `${ctx.team.name} · ${plan ? plan.title : ''} · ${item.title}`, '<button class="btn" data-act="cancel-checkin">返回团队</button>')}<div class="grid-2"><section class="card"><div class="card-head"><h2>${esc(item.title)}</h2><span class="pill">${esc(timeLabel(item.deadline_time))} 截止</span></div><p class="help">每周${(item.weekdays || []).map((n) => WEEK[n - 1]).join('、')}打卡；截止后 24 小时内可补交并记录超时时长。</p><form data-form="submit-checkin"><input type="hidden" name="task_item_id" value="${item.id}"><input type="hidden" name="checkin_date" value="${esc(day)}"><div class="field"><label for="campus-photo-files">打卡图片（最多 3 张）</label><input class="input" id="campus-photo-files" type="file" accept="image/jpeg,image/png,image/webp" multiple data-act="photo-files"><span class="help">图片会压缩后上传；单张长边最大 1600 像素。</span></div><div class="photo-grid">${previews || '<div class="drop-area">选择 1–3 张图片，提交后保存为本团队成员可见</div>'}</div><div class="error">${esc(state.error)}</div><div class="btn-row" style="margin-top:13px">${primaryButton('提交图片打卡', 'submit-checkin')}<button class="btn" type="button" data-act="cancel-checkin">取消</button></div></form></section><section class="card"><div class="card-head"><h2>打卡规则</h2></div><div class="member-row"><span>内容</span><strong>只包含图片</strong></div><div class="member-row"><span>图片数量</span><strong>最多 3 张</strong></div><div class="member-row"><span>补交时间</span><strong>截止后 24 小时内</strong></div><div class="notice" style="margin-top:12px">打卡图片会显示给本校园团队成员。其他团队成员无法查看。</div></section></div>`;
   }
@@ -842,7 +837,10 @@
           p_starts_on: data.get('starts_on') || today(),
           p_student_ids: scope === 'selected_students' ? selected : [], p_items: rawItems
         });
-        state.editPlan = null; state.planClassId = ''; state.view = 'tasks'; await render(); notify(form.dataset.plan ? '任务已更新' : '任务已发布');
+        state.editPlan = null; state.planClassId = ''; state.view = 'tasks'; await render();
+        notify(result && result.pending
+          ? '已保存，将于 ' + dateLabel(result.effective_on) + ' 00:00 生效；今天仍按原规则'
+          : (form.dataset.plan ? '任务已更新' : '任务已发布'), 5000);
       } else if (type === 'issue-invite') {
         const exp = String(data.get('expires_at') || '').trim();
         const expires = exp ? new Date(exp + '+08:00').toISOString() : null;
@@ -1039,8 +1037,10 @@
     else if (target.matches('[data-act="report-class"]')) state.reportClass = target.value;
     else if (target.matches('#class_id')) {
       const classId = target.value;
-      const cm = await query(cloud.database.from('campus_class_members').select('profile_id').eq('class_id', classId).eq('active', true));
-      const ids = new Set(cm.map((x) => x.profile_id));
+      const context = state.team
+        ? await rpc('campus_team_context', { p_team_id: state.team.id, p_date: state.filterDate || today() })
+        : { members: [] };
+      const ids = new Set((context.members || []).filter((m) => m.class_id === classId).map((m) => m.profile_id));
       document.querySelectorAll('[name="student_ids"]').forEach((x) => { x.checked = x.checked && ids.has(x.value); x.closest('label').classList.toggle('hidden', !ids.has(x.value)); });
     }
   }

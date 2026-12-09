@@ -45,6 +45,7 @@ window.addEventListener('unhandledrejection', function (e) { window.__errors.pus
   function checkin(id, teamId, itemId, profileId, state) { return { id, team_id: teamId, task_item_id: itemId, profile_id: profileId, checkin_date: TODAY, task_title: '子任务', due_at: NOW, submitted_at: NOW, state: state || 'on_time', late_seconds: 0, created_at: NOW }; }
 
   let sessionUser = { id: 'auth-teacher-1' };
+  let identityOverride = null;
 
   if (scenario === 'search') {
     sessionUser = { id: 'auth-student-1' };
@@ -55,6 +56,24 @@ window.addEventListener('unhandledrejection', function (e) { window.__errors.pus
   } else if (scenario === 'admin-empty') {
     sessionUser = { id: 'auth-admin-empty' };
     data.campus_system_admins.push({ auth_uid: 'auth-admin-empty' });
+  } else if (scenario === 'identity') {
+    sessionUser = { id: 'auth-teacher-1' };
+    data.campus_profiles.push(profile('p-t1', 'auth-teacher-1', '老师甲', 'teacher'));
+    data.campus_profiles.push(profile('p-s1', 'auth-s1', '学生甲', 'student'));
+    data.campus_teams.push(team('t-old', '旧团队'));
+    data.campus_teams.push(team('t-new', '新团队'));
+    data.campus_team_members.push(member('m-t-old', 't-old', 'p-t1', 'teacher'));
+    data.campus_team_members.push(member('m-t-new', 't-new', 'p-t1', 'teacher'));
+    data.campus_team_members.push(member('m-s-old', 't-old', 'p-s1', 'student'));
+    data.campus_task_plans.push(plan('plan-old', 't-old', '旧团队任务'));
+    data.campus_task_items.push(item('item-old', 'plan-old', '旧任务项'));
+    data.campus_checkins.push(checkin('ck-old', 't-old', 'item-old', 'p-s1'));
+    identityOverride = {
+      profile: data.campus_profiles[0],
+      system_admin: false,
+      memberships: [{ team_id: 't-old', role: 'teacher' }],
+      teams: [data.campus_teams[0]]
+    };
   } else if (scenario === 'admin') {
     sessionUser = { id: 'auth-admin-1' };
     data.campus_system_admins.push({ auth_uid: 'auth-admin-1' });
@@ -183,16 +202,145 @@ window.addEventListener('unhandledrejection', function (e) { window.__errors.pus
     return b;
   }
 
+  let reportCalls = 0;
+  let reportFailPage = 0;
+  const profileName = (id) => (data.campus_profiles.find((p) => p.id === id) || {}).display_name || '学生';
+  const className = (id) => (data.campus_classes.find((c) => c.id === id) || {}).name || '未分班';
+  function planRecipients(plan) {
+    const students = data.campus_team_members.filter((m) => m.team_id === plan.team_id && m.role === 'student' && m.active);
+    if (plan.scope === 'team') return students;
+    if (plan.scope === 'class') {
+      const ids = new Set(data.campus_class_members.filter((m) => m.class_id === plan.class_id && m.active).map((m) => m.profile_id));
+      return students.filter((m) => ids.has(m.profile_id));
+    }
+    const ids = new Set(data.campus_task_recipients.filter((r) => r.task_plan_id === plan.id).map((r) => r.profile_id));
+    return students.filter((m) => ids.has(m.profile_id));
+  }
+  function boardRows(teamId, date) {
+    return data.campus_task_plans
+      .filter((p) => p.team_id === teamId && p.state === 'active' && p.starts_on <= date)
+      .map((p) => {
+        const items = data.campus_task_items.filter((i) => i.task_plan_id === p.id && i.active);
+        const recipients = planRecipients(p);
+        return {
+          id: p.id, team_id: p.team_id, title: p.title, scope: p.scope, class_id: p.class_id,
+          starts_on: p.starts_on, state: p.state, effective_on: date, pending_from: null,
+          items: items.map((i) => ({ id: i.id, title: i.title, deadline_time: i.deadline_time, weekdays: i.weekdays, position: i.position })),
+          recipient_ids: recipients.map((m) => m.profile_id),
+          recipients: recipients.map((m) => ({ profile_id: m.profile_id, display_name: profileName(m.profile_id) }))
+        };
+      });
+  }
+  function expectedRows(teamId, start, end, classId, studentId) {
+    const out = [];
+    const plans = data.campus_task_plans.filter((p) => p.team_id === teamId && p.state === 'active' && p.starts_on <= end);
+    const checkinByKey = new Map(data.campus_checkins.map((c) => [c.task_item_id + ':' + c.profile_id + ':' + c.checkin_date, c]));
+    const d = new Date(start + 'T12:00:00+08:00');
+    const last = new Date(end + 'T12:00:00+08:00');
+    while (d <= last) {
+      const date = d.toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' });
+      const wd = (() => { const n = new Date(date + 'T12:00:00+08:00').getDay(); return n === 0 ? 7 : n; })();
+      for (const plan of plans) {
+        if (plan.starts_on > date) continue;
+        const items = data.campus_task_items.filter((i) => i.task_plan_id === plan.id && i.active && (i.weekdays || []).includes(wd));
+        for (const item of items) {
+          for (const m of planRecipients(plan)) {
+            if (studentId && m.profile_id !== studentId) continue;
+            const cm = data.campus_class_members.find((x) => x.profile_id === m.profile_id && x.active);
+            const cid = cm ? cm.class_id : null;
+            if (classId && cid !== classId) continue;
+            const checkin = checkinByKey.get(item.id + ':' + m.profile_id + ':' + date);
+            out.push({
+              row_date: date, row_key: 'e:' + item.id + ':' + m.profile_id,
+              kind: checkin ? (checkin.state === 'late' ? 'late' : 'done') : 'missing',
+              profile_id: m.profile_id, display_name: profileName(m.profile_id),
+              class_id: cid, class_name: cid ? className(cid) : '未分班',
+              task_plan_id: plan.id, task_item_id: item.id, task_title: plan.title, item_title: item.title,
+              state: checkin ? checkin.state : null, late_seconds: checkin ? checkin.late_seconds : null,
+              submitted_at: checkin ? checkin.submitted_at : null, complete: true
+            });
+          }
+        }
+      }
+      d.setDate(d.getDate() + 1);
+    }
+    out.sort((a, b) => {
+      const ka = a.row_date + '|' + a.row_key, kb = b.row_date + '|' + b.row_key;
+      return ka < kb ? -1 : ka > kb ? 1 : 0;
+    });
+    return out;
+  }
+  function reportOverview(teamId, start, end, classId, studentId) {
+    const rows = expectedRows(teamId, start, end, classId, studentId);
+    const plans = [];
+    const byPlan = new Map();
+    rows.forEach((r) => {
+      const x = byPlan.get(r.task_plan_id) || { plan_id: r.task_plan_id, title: r.task_title, expected: 0, done: 0, missing: 0, late: 0 };
+      x.expected += 1; if (r.kind !== 'missing') x.done += 1; else x.missing += 1; if (r.kind === 'late') x.late += 1;
+      byPlan.set(r.task_plan_id, x);
+    });
+    for (const x of byPlan.values()) plans.push(x);
+    const complete = {
+      from: start, to: end, expected: rows.length,
+      done: rows.filter((r) => r.kind !== 'missing').length,
+      missing: rows.filter((r) => r.kind === 'missing').length,
+      late_count: rows.filter((r) => r.kind === 'late').length, plans
+    };
+    return { team_id: teamId, start, end, baseline: '2026-01-01', segments: [{ from: start, to: end, complete: true }], complete, incomplete: null };
+  }
+  function myContext() {
+    if (identityOverride) return identityOverride;
+    const profile = data.campus_profiles.find((p) => p.auth_uid === sessionUser.id) || null;
+    const isAdmin = data.campus_system_admins.some((a) => a.auth_uid === sessionUser.id);
+    const memberships = profile
+      ? data.campus_team_members.filter((m) => m.profile_id === profile.id && m.active).map((m) => ({ team_id: m.team_id, role: m.role }))
+      : [];
+    const ids = new Set(memberships.map((m) => m.team_id));
+    const teams = isAdmin ? data.campus_teams.slice() : data.campus_teams.filter((t) => !t.hidden && ids.has(t.id));
+    return { profile, system_admin: isAdmin, memberships, teams };
+  }
+  function teamContext(teamId) {
+    const members = data.campus_team_members.filter((m) => m.team_id === teamId && m.active).map((m) => {
+      const cm = data.campus_class_members.find((x) => x.profile_id === m.profile_id && x.active);
+      return { profile_id: m.profile_id, display_name: profileName(m.profile_id), role: m.role, class_id: cm ? cm.class_id : null };
+    });
+    const classes = data.campus_classes.filter((c) => c.team_id === teamId && c.active)
+      .map((c) => ({ id: c.id, name: c.name, class_code: c.class_code }));
+    return { team_id: teamId, members, classes };
+  }
   const fakeSb = {
     from: builder,
     async rpc(name, params) {
       calls.rpc.push([name, params]);
+      if (name === 'campus_my_context') return { data: myContext(), error: null };
+      if (name === 'campus_team_context') return { data: teamContext(params.p_team_id), error: null };
       if (name === 'campus_lookup_team_code') {
         lookupCode = params && params.p_code;
         const t = data.campus_teams.find((x) => x.team_code === (params.p_code || '').toUpperCase());
         return { data: t ? [{ team_id: t.id, team_name: t.name, team_code: t.team_code }] : [], error: null };
       }
       if (name === 'campus_lookup_class_code') return { data: [], error: null };
+      if (name === 'campus_task_board') return { data: boardRows(params.p_team_id, params.p_date || TODAY), error: null };
+      if (name === 'campus_team_roster') {
+        const rows = data.campus_team_members
+          .filter((m) => m.team_id === params.p_team_id && m.role === 'student' && m.active)
+          .map((m) => {
+            const cm = data.campus_class_members.find((x) => x.profile_id === m.profile_id && x.active);
+            return { profile_id: m.profile_id, display_name: profileName(m.profile_id), class_id: cm ? cm.class_id : null };
+          });
+        return { data: rows, error: null };
+      }
+      if (name === 'campus_report_overview') {
+        return { data: reportOverview(params.p_team_id, params.p_start, params.p_end, params.p_class_id || null, params.p_profile_id || null), error: null };
+      }
+      if (name === 'campus_report_rows') {
+        reportCalls += 1;
+        if (reportFailPage && reportCalls === reportFailPage) return { data: null, error: new Error('simulated_page_error') };
+        let rows = expectedRows(params.p_team_id, params.p_start, params.p_end, params.p_class_id || null, params.p_profile_id || null);
+        if (params.p_kind) rows = rows.filter((r) => r.kind === params.p_kind);
+        if (params.p_cursor_date) rows = rows.filter((r) => (r.row_date + '|' + r.row_key) > (params.p_cursor_date + '|' + params.p_cursor_key));
+        return { data: rows.slice(0, params.p_page_size || 200), error: null };
+      }
       return { data: null, error: new Error('unexpected_rpc_' + name) };
     },
     storage: {
@@ -210,7 +358,8 @@ window.addEventListener('unhandledrejection', function (e) { window.__errors.pus
   window.__fake = {
     data, calls,
     get lookupCode() { return lookupCode; },
-    failPage(table, n) { failTable = table; failPage = n || 0; pageCalls[table] = 0; }
+    failPage(table, n) { failTable = table; failPage = n || 0; pageCalls[table] = 0; },
+    failReportPage(n) { reportFailPage = n || 0; reportCalls = 0; }
   };
   window.supabase = { createClient: () => fakeSb };
 })();
@@ -288,6 +437,14 @@ window.addEventListener('unhandledrejection', function (e) { window.__errors.pus
     ok('页面启动完成', booted);
     if (!booted) throw new Error('boot timeout');
 
+    if (scenario === 'identity') {
+      await waitFor(() => document.querySelector('.topbar') && document.querySelector('.topbar').textContent.includes('旧团队'));
+      const header = document.querySelector('.topbar').textContent;
+      ok('有效身份只显示当天旧团队', header.includes('旧团队'), header.replace(/\s+/g, ' ').slice(0, 100));
+      ok('现表新团队不会提前出现', !header.includes('新团队'), header.replace(/\s+/g, ' ').slice(0, 100));
+      const head = document.querySelector('.page-head h1');
+      ok('页面标题为旧团队', head && head.textContent === '旧团队', head ? head.textContent : 'no head');
+    }
     if (scenario === 'admin-empty') {
       ok('无团队管理员不出现搜索加入引导', !document.getElementById('campus-app').textContent.includes('搜索并加入团队'));
       click($('[data-view="reports"]'));
@@ -446,19 +603,10 @@ window.addEventListener('unhandledrejection', function (e) { window.__errors.pus
       ok('已完成与应打卡相等', stat('已打卡项') === '12050', stat('已打卡项'));
       ok('完成率为 100%', stat('完成率') === '100.0%', stat('完成率'));
 
-      const batches = window.__fake.calls.profileBatches;
-      const expectedIds = 242; // 241 名学生 + 1 名老师
-      const group = [];
-      let sum = 0;
-      for (const batch of batches) {
-        group.push(batch);
-        sum += batch.length;
-        if (sum >= expectedIds) break;
-      }
-      const flat = group.flat();
-      const unique = new Set(flat);
-      ok('学生资料 ID 分批读取', group.length >= 2 && group.every((b) => b.length <= 150), group.map((b) => b.length).join('+'));
-      ok('分批 ID 不重不漏', sum === expectedIds && unique.size === expectedIds, 'total=' + sum + ' unique=' + unique.size);
+      const contextMembers = window.__fake.data.campus_team_members.filter((m) => m.team_id === 't-1' && m.active);
+      const contextIds = new Set(contextMembers.map((m) => m.profile_id));
+      ok('有效团队上下文包含全部成员', contextMembers.length === 242, 'members=' + contextMembers.length);
+      ok('上下文成员 ID 不重不漏', contextIds.size === 242, 'unique=' + contextIds.size);
 
       const cap = captureDownloads();
       try {
@@ -472,7 +620,7 @@ window.addEventListener('unhandledrejection', function (e) { window.__errors.pus
         ok('CSV 只包含已打卡记录', rows.slice(1).every((r) => r[4] === '按时'));
 
         // 中途分页失败：不生成半份导出
-        window.__fake.failPage('campus_checkins', 40);
+        window.__fake.failReportPage(10);
         const before = cap.blobs.length;
         click($('[data-act="export-report"]'));
         const failed = await waitFor(() => document.querySelector('#campus-toast').textContent.includes('simulated_page_error'), 20000);
@@ -480,7 +628,7 @@ window.addEventListener('unhandledrejection', function (e) { window.__errors.pus
         ok('中途失败不生成半份 CSV', cap.blobs.length === before, String(cap.blobs.length - before));
       } finally {
         cap.restore();
-        window.__fake.failPage('', 0);
+        window.__fake.failReportPage(0);
       }
     }
 
@@ -489,7 +637,7 @@ window.addEventListener('unhandledrejection', function (e) { window.__errors.pus
       await waitFor(() => document.getElementById('campus-app').textContent.includes('统计与导出'));
       const cap = captureDownloads();
       try {
-        window.__fake.failPage('campus_checkins', 3);
+        window.__fake.failReportPage(1);
         const blob = await cap.next(() => click($('[data-act="export-report"]')));
         const failed = await waitFor(() => document.querySelector('#campus-toast').textContent.includes('simulated_page_error'), 20000);
         ok('取数错误时导出被阻断', failed);

@@ -392,11 +392,11 @@ body.editing .btn{opacity:.85}
 
 <div class="change-hub no-drag" id="changeHub">
   <b>本次改动</b>
-  <button type="button" data-jump="学生团队搜索">32 位代号搜索</button>
-  <button type="button" data-jump="老师团队总览">教师真实切换团队</button>
-  <button type="button" data-jump="系统管理员团队统计">管理员团队统计 / 切换</button>
-  <button type="button" data-jump="老师任务管理">永久删除入口关闭</button>
-  <button type="button" data-jump="系统管理员团队统计">分页与取数错误态</button>
+  <button type="button" data-jump="老师任务管理">任务修改次日生效</button>
+  <button type="button" data-jump="系统管理员团队统计">历史完整性基线</button>
+  <button type="button" data-jump="老师团队总览">报表按基线分段</button>
+  <button type="button" data-jump="系统管理员团队统计">92 天与完整 CSV</button>
+  <button type="button" data-jump="系统管理员团队统计">隐藏团队仅管理员</button>
 </div>
 
 <!-- ============================ 屏内容（只改这一段） ============================ -->
@@ -556,6 +556,7 @@ body.editing .btn{opacity:.85}
     <main class="pmain"><div class="pheader"><div><h2 data-team-name>海棠校园团队</h2><p>团队代号 <span data-team-code>A1B2C3D4E5F60718293A4B5C6D7E8F90</span> · 今日打卡概览</p></div><div class="mrow"><button class="pbtn" data-act="export-team">导出统计</button><button class="pbtn primary" data-goto="老师任务管理">布置任务</button></div></div>
       <div class="pstats"><div class="pstat"><b data-team-stat="students">42</b><span>团队学生</span></div><div class="pstat"><b data-team-stat="done">36 / 42</b><span>今日已打卡</span></div><div class="pstat"><b data-team-stat="rate">85.7%</b><span>完成率</span></div><div class="pstat"><b data-team-stat="missing">6</b><span>未打卡</span></div></div>
       <div class="pfilter"><span class="pselect">校园团队：<span data-team-name>海棠校园团队</span>⌄</span><span class="pselect">日期：今天⌄</span><span class="pill">图片打卡</span><button class="pbtn small" data-act="export-team">导出当前筛选</button></div>
+      <div class="pnotice" style="margin-bottom:10px">精确统计自基线日 2026-12-09 起。基线之前只显示已有打卡事实，不补算应打卡、完成率和未打卡名单；按班级筛选时，基线前班级归属未知，不按今天的班级倒推。成员和班级关系按当天 00:00 计算，换组次日生效。</div>
       <div class="pcard"><div class="mrow" style="margin-bottom:9px"><h3 style="margin:0">各模块完成情况</h3><span class="formhint">老师可查看本团队学生提交的图片</span></div>
         <table class="ptable"><thead><tr><th>任务模块</th><th>对象</th><th>应打卡</th><th>已打卡</th><th>未打卡</th><th>完成率</th><th>操作</th></tr></thead><tbody>
           <tr><td><b>助教拉练</b><br><span class="formhint">4 项子打卡 · 周一/三/五</span></td><td>全团队</td><td data-team-cell="r1-total">168</td><td data-team-cell="r1-finished">145</td><td data-team-cell="r1-left">23</td><td><div class="pbar"><i data-team-bar="r1-rate" style="width:86%"></i></div></td><td><button class="pbtn small" data-goto="老师班级统计">查看</button></td></tr>
@@ -589,6 +590,7 @@ body.editing .btn{opacity:.85}
   <div class="screenbar"><div class="screenname">模块化任务管理</div><div class="mrow"><span class="pill">海棠校园团队 · HT-2048</span><button class="pbtn small" data-goto="老师团队总览">返回团队总览</button></div></div>
   <div class="screenbody"><aside class="pnav"><div class="brandmark">海棠团队</div><div class="navitem" data-goto="老师团队总览">团队总览</div><div class="navitem" data-goto="老师班级统计">班级打卡</div><div class="navitem on">任务管理</div><div class="navitem">班级管理</div></aside>
     <main class="pmain"><div class="pheader"><div><h2>创建或批量编辑任务</h2><p>把多项打卡合成一个模块，统一选择对象后分项设置日期和截止时间。</p></div><button class="pbtn primary" data-act="save-plan">保存任务</button></div>
+      <div class="pnotice" style="margin-bottom:10px;border:1px solid #FDE7C3;background:#FFFBF2;color:#8A5A12">已开始任务的标题、截止时间、星期和范围修改，将于上海时间次日 00:00 生效；今天及过去仍按原规则统计。同一天多次编辑只保留一份待生效版本，未开始任务直接更新自己的待生效版本。成员换组、退出和加入同样按当天 00:00 归属，次日切换。</div>
       <div class="pgrid2"><section class="pcard"><div class="pfilter"><span class="pill">模块任务</span><span class="pill gray">单项任务</span></div>
         <div class="pform"><div class="pfield"><label>任务名称</label><input class="pinput" value="助教拉练"></div><div class="pfield"><label>布置对象</label><span class="pselect">选择班级 / 指定学生⌄</span></div><div class="pfield full"><label>包含的子打卡项目</label>
           <div class="pchild"><b>子任务名称</b><b>截止时间</b><b>打卡日</b><b>对象</b></div>
@@ -603,7 +605,7 @@ body.editing .btn{opacity:.85}
       <section class="pcard"><h3>发布与任务状态</h3><div class="pfield"><label>重复周期</label><div class="pdays"><span class="pday on">一</span><span class="pday on">二</span><span class="pday on">三</span><span class="pday on">四</span><span class="pday on">五</span><span class="pday">六</span><span class="pday">日</span></div></div>
         <div class="pfield" style="margin-top:10px"><label>开始日期</label><input class="pinput" value="2026-12-08"></div>
         <div class="pnotice" style="margin-top:10px">截止后 24 小时内可补交；记录补交时长。所有日期按上海时区计算。</div>
-        <div class="psection">已布置任务</div><div class="mrow" style="padding:8px 0;border-bottom:1px solid #EEF2F6"><span>助教拉练 · 4 项</span><span class="pill">进行中</span></div>
+        <div class="psection">已布置任务</div><div class="mrow" style="padding:8px 0;border-bottom:1px solid #EEF2F6"><span>助教拉练 · 4 项</span><span class="pill">进行中</span><span class="pill warn">待生效 12/10</span></div>
         <div class="mrow" style="padding:8px 0"><span>记单词 · 单项</span><span class="pill gray">已结束</span></div>
         <div class="mrow" style="gap:5px;flex-wrap:wrap"><button class="pbtn small" data-act="withdraw">撤回</button><button class="pbtn small" data-act="end">结束</button><button class="pbtn small danger" data-act="delete-task">删除（隐藏）</button></div>
       </section></div>
@@ -643,6 +645,7 @@ body.editing .btn{opacity:.85}
   <div class="screenbody"><aside class="pnav"><div class="brandmark">小事打卡</div><div class="navitem" data-goto="系统管理员邀请码">邀请码管理</div><div class="navitem on">团队统计</div><div class="navitem">账号与团队</div></aside>
     <main class="pmain"><div class="pheader"><div><h2 data-team-name>海棠校园团队</h2><p>团队代号 <span data-team-code>A1B2C3D4E5F60718293A4B5C6D7E8F90</span> · 管理员可查看隐藏团队历史</p></div><div class="mrow"><button class="pbtn" data-act="export-team">导出当前统计</button><button class="pbtn primary" data-act="retry-fetch">重试读取</button></div></div>
       <div class="pfilter"><select class="pselect" data-team-switch aria-label="筛选团队"><option selected data-name="海棠校园团队" data-code="A1B2C3D4E5F60718293A4B5C6D7E8F90" data-students="2" data-done="1 / 2" data-rate="50.0%" data-missing="1" data-total="2" data-finished="1" data-left="1">海棠校园团队</option><option data-name="海棠二队" data-code="B2C3D4E5F60718293A4B5C6D7E8F90A1" data-students="1" data-done="0 / 1" data-rate="0.0%" data-missing="1" data-total="1" data-finished="0" data-left="1">海棠二队</option></select><span class="pselect">日期：今天⌄</span><span class="pselect">班级：全部⌄</span><span class="pill" data-student-pill>指定学生：学生甲</span><button class="pbtn small" data-act="clear-student">查看全团队</button></div>
+      <div class="pnotice" style="margin-bottom:10px">精确统计自基线日 2026-12-09 起；基线前只保留打卡事实，班级归属未知。成员和班级关系按当天 00:00 计算，换组次日生效。未打卡名单、完成率只按完整区间计算，导出 CSV 带完整性列。</div>
       <div class="pstats"><div class="pstat"><b data-team-stat="students">1</b><span>团队学生</span></div><div class="pstat"><b data-team-stat="done">1 / 1</b><span>今日已打卡</span></div><div class="pstat"><b data-team-stat="rate">100.0%</b><span>完成率</span></div><div class="pstat"><b data-team-stat="missing">0</b><span>未打卡</span></div></div>
       <div class="pcard"><div class="mrow" style="margin-bottom:9px"><h3 style="margin:0">各任务完成情况</h3><span class="formhint">未登记校园资料也可选团队；切换按 auth UID 保存</span></div>
         <table class="ptable"><thead><tr><th>任务模块</th><th>对象</th><th>应打卡</th><th>已打卡</th><th>未打卡</th><th>完成率</th></tr></thead><tbody>

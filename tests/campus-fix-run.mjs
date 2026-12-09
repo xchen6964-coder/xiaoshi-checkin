@@ -20,7 +20,7 @@ function removeRunDir(dir) {
     fs.rmSync(target, { recursive: true, force: true });
   } catch (_) { /* 目录可能仍被占用 */ }
 }
-const scenarios = process.argv.slice(2).length ? process.argv.slice(2) : ['teacher', 'admin', 'admin-empty', 'search', 'pagination', 'bulk', 'error'];
+const scenarios = process.argv.slice(2).length ? process.argv.slice(2) : ['teacher', 'admin', 'admin-empty', 'search', 'pagination', 'bulk', 'error', 'identity', 'identity-exit'];
 
 function findBrowser() {
   const candidates = [
