@@ -1,0 +1,515 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Campus Fix Test</title>
+<link rel="stylesheet" href="../campus.css">
+<style>
+/* 只给测试结果区，固定覆盖层，不参与页面布局与宽度测量 */
+#out{position:fixed;left:0;right:0;bottom:0;z-index:9999;max-height:26vh;overflow:auto;margin:0;padding:8px 10px;background:#fff;border-top:1px solid #cbd5e1;font:11px/1.45 ui-monospace,Consolas,monospace;white-space:pre-wrap;word-break:break-all}
+#out .fail{color:#b42318}
+</style>
+</head>
+<body>
+<main id="campus-app" class="campus-app" aria-live="polite"></main>
+<div id="campus-toast" class="toast" role="status" hidden></div>
+<pre id="out">running…</pre>
+<script>
+window.__errors = [];
+window.addEventListener('error', function (e) { window.__errors.push((e.message || 'error') + ' @ ' + (e.filename || '') + ':' + (e.lineno || '')); }, true);
+window.addEventListener('unhandledrejection', function (e) { window.__errors.push('rejection: ' + (e.reason && e.reason.message || e.reason)); });
+(function () {
+  const scenario = new URLSearchParams(location.search).get('scenario') || 'teacher';
+  const TODAY = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' });
+  const NOW = new Date().toISOString();
+  const CAP = 137; // 故意低于适配层请求的 500，验证按实际返回量推进
+
+  const data = {
+    campus_profiles: [], campus_system_admins: [], campus_teams: [], campus_team_members: [],
+    campus_classes: [], campus_class_members: [], campus_task_plans: [], campus_task_items: [],
+    campus_task_recipients: [], campus_checkins: [], campus_checkin_photos: [], campus_invite_codes: []
+  };
+  const calls = { range: {}, rpc: [], storage: 0, profileBatches: [] };
+  const pageCalls = {};
+  let lookupCode = '';
+  let failTable = '';
+  let failPage = 0;
+
+  function code32(prefix) { return (prefix + '0123456789ABCDEF0123456789ABCDEF').slice(0, 32).toUpperCase(); }
+  function profile(id, auth, name, type) { return { id, auth_uid: auth, display_name: name, account_type: type, active: true }; }
+  function team(id, name, hidden) { return { id, name, team_code: code32(id.replace(/[^A-Za-z0-9]/g, '')), leader_profile_id: 'p-leader', hidden: !!hidden, hidden_at: hidden ? NOW : null, created_at: NOW, updated_at: NOW }; }
+  function member(id, teamId, profileId, role) { return { id, team_id: teamId, profile_id: profileId, role, active: true, joined_at: NOW, left_at: null }; }
+  function plan(id, teamId, title, classId) { return { id, team_id: teamId, title, scope: classId ? 'class' : 'team', class_id: classId || null, state: 'active', starts_on: TODAY, created_by: 'p-t1', created_at: NOW, updated_at: NOW, ended_at: null, withdrawn_at: null, hidden_at: null }; }
+  function item(id, planId, title) { return { id, task_plan_id: planId, title, deadline_time: '23:59', weekdays: [1,2,3,4,5,6,7], position: 0, active: true, created_at: NOW, updated_at: NOW }; }
+  function checkin(id, teamId, itemId, profileId, state) { return { id, team_id: teamId, task_item_id: itemId, profile_id: profileId, checkin_date: TODAY, task_title: '子任务', due_at: NOW, submitted_at: NOW, state: state || 'on_time', late_seconds: 0, created_at: NOW }; }
+
+  let sessionUser = { id: 'auth-teacher-1' };
+
+  if (scenario === 'search') {
+    sessionUser = { id: 'auth-student-1' };
+    data.campus_profiles.push(profile('p-s1', 'auth-student-1', '学生甲', 'student'));
+    const t = team('t-search', '海棠校园团队');
+    t.team_code = 'ABCDEF0123456789ABCDEF0123456789';
+    data.campus_teams.push(t);
+  } else if (scenario === 'admin-empty') {
+    sessionUser = { id: 'auth-admin-empty' };
+    data.campus_system_admins.push({ auth_uid: 'auth-admin-empty' });
+  } else if (scenario === 'admin') {
+    sessionUser = { id: 'auth-admin-1' };
+    data.campus_system_admins.push({ auth_uid: 'auth-admin-1' });
+    for (let i = 1; i <= 550; i += 1) {
+      data.campus_teams.push(team('t-' + i, '团队' + String(i).padStart(3, '0')));
+    }
+    data.campus_profiles.push(profile('p-s1', 'auth-s1', '学生甲', 'student'));
+    data.campus_profiles.push(profile('p-s2', 'auth-s2', '学生乙', 'student'));
+    data.campus_team_members.push(member('m1', 't-1', 'p-s1', 'student'));
+    data.campus_team_members.push(member('m2', 't-1', 'p-s2', 'student'));
+    data.campus_task_plans.push(plan('plan-1', 't-1', '全团队任务'));
+    data.campus_task_items.push(item('item-1', 'plan-1', '子任务'));
+    data.campus_checkins.push(checkin('ck-1', 't-1', 'item-1', 'p-s1'));
+  } else if (scenario === 'pagination') {
+    sessionUser = { id: 'auth-teacher-1' };
+    data.campus_profiles.push(profile('p-t1', 'auth-teacher-1', '老师甲', 'teacher'));
+    data.campus_profiles.push(profile('p-s1', 'auth-s1', '学生甲', 'student'));
+    data.campus_teams.push(team('t-1', '海棠校园团队'));
+    data.campus_team_members.push(member('m-t', 't-1', 'p-t1', 'teacher'));
+    data.campus_team_members.push(member('m-s', 't-1', 'p-s1', 'student'));
+    for (let i = 1; i <= 2100; i += 1) {
+      const pid = 'plan-' + i, iid = 'item-' + i;
+      data.campus_task_plans.push(plan(pid, 't-1', '任务' + i));
+      data.campus_task_items.push(item(iid, pid, '子任务' + i));
+      data.campus_checkins.push(checkin('ck-' + i, 't-1', iid, 'p-s1'));
+    }
+  } else if (scenario === 'bulk') {
+    // 241 名学生 × 50 个子项 = 12050 条打卡，超过旧 12000 记录上限
+    sessionUser = { id: 'auth-teacher-1' };
+    data.campus_profiles.push(profile('p-t1', 'auth-teacher-1', '老师甲', 'teacher'));
+    data.campus_teams.push(team('t-1', '海棠校园团队'));
+    data.campus_team_members.push(member('m-t', 't-1', 'p-t1', 'teacher'));
+    for (let s = 1; s <= 241; s += 1) {
+      const pid = 'p-s' + s;
+      data.campus_profiles.push(profile(pid, 'auth-s' + s, '学生' + String(s).padStart(3, '0'), 'student'));
+      data.campus_team_members.push(member('m-s' + s, 't-1', pid, 'student'));
+    }
+    data.campus_task_plans.push(plan('plan-1', 't-1', '全团队任务'));
+    for (let i = 1; i <= 50; i += 1) data.campus_task_items.push(item('item-' + i, 'plan-1', '子任务' + i));
+    let n = 0;
+    for (let s = 1; s <= 241; s += 1) {
+      for (let i = 1; i <= 50; i += 1) {
+        n += 1;
+        data.campus_checkins.push(checkin('ck-' + n, 't-1', 'item-' + i, 'p-s' + s));
+      }
+    }
+  } else if (scenario === 'error') {
+    sessionUser = { id: 'auth-teacher-1' };
+    data.campus_profiles.push(profile('p-t1', 'auth-teacher-1', '老师甲', 'teacher'));
+    data.campus_profiles.push(profile('p-s1', 'auth-s1', '学生甲', 'student'));
+    data.campus_teams.push(team('t-1', '海棠校园团队'));
+    data.campus_team_members.push(member('m-t', 't-1', 'p-t1', 'teacher'));
+    data.campus_team_members.push(member('m-s', 't-1', 'p-s1', 'student'));
+    for (let i = 1; i <= 600; i += 1) {
+      const pid = 'plan-' + i, iid = 'item-' + i;
+      data.campus_task_plans.push(plan(pid, 't-1', '任务' + i));
+      data.campus_task_items.push(item(iid, pid, '子任务' + i));
+      data.campus_checkins.push(checkin('ck-' + i, 't-1', iid, 'p-s1'));
+    }
+  } else {
+    sessionUser = { id: 'auth-teacher-1' };
+    data.campus_profiles.push(profile('p-t1', 'auth-teacher-1', '老师甲', 'teacher'));
+    data.campus_profiles.push(profile('p-s1', 'auth-s1', '学生甲', 'student'));
+    data.campus_profiles.push(profile('p-s2', 'auth-s2', '学生乙', 'student'));
+    data.campus_teams.push(team('t-1', '海棠校园团队'));
+    data.campus_teams.push(team('t-2', '海棠校园团队二'));
+    data.campus_team_members.push(member('m-t', 't-1', 'p-t1', 'teacher'));
+    data.campus_team_members.push(member('m-t2', 't-2', 'p-t1', 'teacher'));
+    data.campus_team_members.push(member('m-s1', 't-1', 'p-s1', 'student'));
+    data.campus_team_members.push(member('m-s2', 't-1', 'p-s2', 'student'));
+    data.campus_classes.push({ id: 'c-1', team_id: 't-1', name: '甲班', class_code: 'C1', created_by: 'p-t1', active: true, created_at: NOW, updated_at: NOW });
+    data.campus_classes.push({ id: 'c-2', team_id: 't-1', name: '乙班', class_code: 'C2', created_by: 'p-t1', active: true, created_at: NOW, updated_at: NOW });
+    data.campus_class_members.push({ id: 'cm-1', class_id: 'c-1', profile_id: 'p-s1', active: true, joined_at: NOW, left_at: null });
+    data.campus_class_members.push({ id: 'cm-2', class_id: 'c-2', profile_id: 'p-s2', active: true, joined_at: NOW, left_at: null });
+    data.campus_task_plans.push(plan('plan-1', 't-1', '全团队任务'));
+    data.campus_task_items.push(item('item-1', 'plan-1', '子任务'));
+    data.campus_checkins.push(checkin('ck-1', 't-1', 'item-1', 'p-s1'));
+    data.campus_checkins.push(checkin('ck-2', 't-1', 'item-1', 'p-s2'));
+  }
+
+  function builder(table) {
+    const state = { filters: [], orders: [], range: null, limit: null };
+    const b = {
+      select() { return b; },
+      eq(k, v) { state.filters.push(['eq', k, v]); return b; },
+      in(k, arr) { state.filters.push(['in', k, arr]); if (table === 'campus_profiles' && k === 'id') calls.profileBatches.push(arr.slice()); return b; },
+      gte(k, v) { state.filters.push(['gte', k, v]); return b; },
+      lte(k, v) { state.filters.push(['lte', k, v]); return b; },
+      order(k, o) { state.orders.push([k, o || {}]); return b; },
+      range(from, to) {
+        state.range = [from, to];
+        calls.range[table] = (calls.range[table] || 0) + 1;
+        return b;
+      },
+      limit(n) { state.limit = n; return b; },
+      then(resolve) {
+        const pageNo = state.range ? (pageCalls[table] = (pageCalls[table] || 0) + 1) : 0;
+        if (failTable === table && failPage && pageNo === failPage) {
+          resolve({ data: null, error: new Error('simulated_page_error') });
+          return;
+        }
+        let rows = (data[table] || []).slice();
+        for (const [kind, key, value] of state.filters) {
+          if (kind === 'eq') rows = rows.filter((row) => row[key] === value);
+          else if (kind === 'in') rows = rows.filter((row) => value.includes(row[key]));
+          else if (kind === 'gte') rows = rows.filter((row) => row[key] >= value);
+          else if (kind === 'lte') rows = rows.filter((row) => row[key] <= value);
+        }
+        for (const [key, o] of state.orders.slice().reverse()) {
+          rows.sort((a, c) => {
+            const av = a[key], cv = c[key];
+            if (av === cv) return 0;
+            const cmp = av < cv ? -1 : 1;
+            return o.ascending === false ? -cmp : cmp;
+          });
+        }
+        if (state.range) {
+          const [from, to] = state.range;
+          rows = rows.slice(from, from + Math.min(CAP, Math.max(0, to - from + 1)));
+        }
+        if (state.limit != null) rows = rows.slice(0, state.limit);
+        resolve({ data: rows, error: null });
+      },
+      catch(onErr) { return b.then(undefined, onErr); }
+    };
+    return b;
+  }
+
+  const fakeSb = {
+    from: builder,
+    async rpc(name, params) {
+      calls.rpc.push([name, params]);
+      if (name === 'campus_lookup_team_code') {
+        lookupCode = params && params.p_code;
+        const t = data.campus_teams.find((x) => x.team_code === (params.p_code || '').toUpperCase());
+        return { data: t ? [{ team_id: t.id, team_name: t.name, team_code: t.team_code }] : [], error: null };
+      }
+      if (name === 'campus_lookup_class_code') return { data: [], error: null };
+      return { data: null, error: new Error('unexpected_rpc_' + name) };
+    },
+    storage: {
+      from() {
+        return {
+          async createSignedUrls() { calls.storage += 1; return { data: [], error: null }; }
+        };
+      }
+    },
+    auth: {
+      async getSession() { return { data: { session: { user: sessionUser } }, error: null }; },
+      async signOut() { return { error: null }; }
+    }
+  };
+  window.__fake = {
+    data, calls,
+    get lookupCode() { return lookupCode; },
+    failPage(table, n) { failTable = table; failPage = n || 0; pageCalls[table] = 0; }
+  };
+  window.supabase = { createClient: () => fakeSb };
+})();
+</script>
+<script>window.APP_CONFIG = { supabaseUrl: 'https://app.example.test/sb', supabaseKey: 'public-test-key' };</script>
+<script src="../vendor/cloud-adapter.js"></script>
+<script src="../campus.js"></script>
+<script>
+(async function () {
+  const lines = [];
+  const ok = (label, cond, detail) => lines.push((cond ? 'PASS ' : 'FAIL ') + label + (detail ? '  ' + detail : ''));
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  async function waitFor(fn, ms = 8000) {
+    const start = Date.now();
+    while (Date.now() - start < ms) {
+      try { if (fn()) return true; } catch (_) { /* keep polling */ }
+      await wait(40);
+    }
+    return false;
+  }
+  const $ = (sel) => document.querySelector(sel);
+  const click = (el) => el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+  const change = (el, value) => { el.value = value; el.dispatchEvent(new Event('change', { bubbles: true })); };
+  function stat(label) {
+    const box = [...document.querySelectorAll('.stat')].find((el) => el.textContent.includes(label));
+    return box ? box.querySelector('strong').textContent.trim() : '';
+  }
+  const scenario = new URLSearchParams(location.search).get('scenario') || 'teacher';
+
+  // 下载拦截：不真的写文件，只拿到 Blob 内容
+  function captureDownloads() {
+    const blobs = [];
+    const oldCreate = URL.createObjectURL;
+    const oldRevoke = URL.revokeObjectURL;
+    const oldClick = HTMLAnchorElement.prototype.click;
+    URL.createObjectURL = (b) => { blobs.push(b); return 'blob:test'; };
+    URL.revokeObjectURL = () => {};
+    HTMLAnchorElement.prototype.click = function () {};
+    return {
+      blobs,
+      async next(action) {
+        const before = blobs.length;
+        action();
+        const got = await waitFor(() => blobs.length > before, 60000);
+        return got ? blobs[blobs.length - 1] : null;
+      },
+      restore() { URL.createObjectURL = oldCreate; URL.revokeObjectURL = oldRevoke; HTMLAnchorElement.prototype.click = oldClick; }
+    };
+  }
+  function parseCsv(text) {
+    const rows = [];
+    let row = [], cell = '', quoted = false;
+    for (let i = 0; i < text.length; i += 1) {
+      const ch = text[i];
+      if (quoted) {
+        if (ch === '"' && text[i + 1] === '"') { cell += '"'; i += 1; }
+        else if (ch === '"') quoted = false;
+        else cell += ch;
+      } else if (ch === '"') quoted = true;
+      else if (ch === ',') { row.push(cell); cell = ''; }
+      else if (ch === '\r' && text[i + 1] === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; i += 1; }
+      else if (ch === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; }
+      else cell += ch;
+    }
+    if (cell || row.length) { row.push(cell); rows.push(row); }
+    return rows.filter((r) => r.length > 1 || r[0] !== '');
+  }
+  async function openReports() {
+    click($('[data-view="reports"]'));
+    return waitFor(() => document.getElementById('campus-app').textContent.includes('统计与导出') && Boolean(stat('应打卡项')));
+  }
+
+  try {
+    const booted = await waitFor(() => document.querySelector('.app-shell, .auth-card'));
+    ok('页面启动完成', booted);
+    if (!booted) throw new Error('boot timeout');
+
+    if (scenario === 'admin-empty') {
+      ok('无团队管理员不出现搜索加入引导', !document.getElementById('campus-app').textContent.includes('搜索并加入团队'));
+      click($('[data-view="reports"]'));
+      const empty = await waitFor(() => document.getElementById('campus-app').textContent.includes('当前没有可查看的校园团队'));
+      const text = document.getElementById('campus-app').textContent;
+      ok('无团队管理员显示空状态', empty);
+      ok('空状态不再引导恢复或创建团队', empty && !/恢复|你可以先创建一个团队|创建校园团队/.test(text), text.replace(/\s+/g, ' ').slice(0, 120));
+      ok('空状态说明负责人邀请码来源', empty && text.includes('负责人邀请码'));
+      ok('空状态引导去团队管理', Boolean($('[data-act="navigate"][data-view="teams"]')));
+    }
+
+    if (scenario === 'search') {
+      click($('[data-view="join"]'));
+      await waitFor(() => $('form[data-form="search-team"] input[name="code"]'));
+      const teamInput = $('form[data-form="search-team"] input[name="code"]');
+      const classInput = $('form[data-form="search-class"] input[name="code"]');
+      ok('团队搜索允许 32 位', teamInput.getAttribute('maxlength') === '32', teamInput.getAttribute('maxlength'));
+      ok('班级搜索允许 32 位', classInput.getAttribute('maxlength') === '32', classInput.getAttribute('maxlength'));
+      const code = 'ABCDEF0123456789ABCDEF0123456789';
+      teamInput.value = code;
+      $('form[data-form="search-team"]').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      const found = await waitFor(() => document.getElementById('campus-app').textContent.includes(code));
+      ok('32 位代号提交后完整送达', window.__fake.lookupCode === code, window.__fake.lookupCode);
+      ok('32 位代号搜索结果可见', found);
+    }
+
+    if (scenario === 'admin') {
+      const PHASE = 'campusAdminReloadPhase';
+      const PHASE_LINES = PHASE + ':lines';
+      const phase = sessionStorage.getItem(PHASE);
+      const NAMES = { 't-1': '团队001', 't-2': '团队002' };
+      if (phase === '1') {
+        sessionStorage.removeItem(PHASE);
+        try {
+          const saved = JSON.parse(sessionStorage.getItem(PHASE_LINES) || '[]');
+          saved.forEach((line) => lines.push(line));
+        } catch (_) { /* 无第一阶段记录 */ }
+        sessionStorage.removeItem(PHASE_LINES);
+        const expected = sessionStorage.getItem(PHASE + ':team') || 't-2';
+        sessionStorage.removeItem(PHASE + ':team');
+        const shown = await openReports();
+        ok('重载后仍进入团队统计', shown);
+        const select = $('.team-select');
+        const restored = Boolean(select) && select.value === expected;
+        ok('重载恢复上次团队 ' + expected, restored, select ? select.value : 'no select');
+        ok('重载后团队内容为上次团队', restored && document.getElementById('campus-app').textContent.includes(NAMES[expected] || ''));
+        ok('重载后仍按 auth UID 持久化', localStorage.getItem('campus-admin-team-auth-admin-1') === expected, localStorage.getItem('campus-admin-team-auth-admin-1'));
+      } else {
+        ok('无校园资料管理员未被引导去搜索加入', !document.getElementById('campus-app').textContent.includes('搜索并加入团队'));
+        const shown = await openReports();
+        ok('管理员进入团队统计', shown);
+        const select = $('.team-select');
+        ok('管理员可选择全部 550 个团队', select && select.options.length === 550, select ? String(select.options.length) : 'no select');
+        const savedKey = 'campus-admin-team-auth-admin-1';
+        const stored = localStorage.getItem(savedKey);
+        const initial = stored === 't-1' || stored === 't-2' ? stored : 't-1';
+        const target = initial === 't-2' ? 't-1' : 't-2';
+        ok('首次进入使用已保存或默认团队', select && select.value === initial, '当前=' + (select ? select.value : 'none') + ' 期望=' + initial);
+        ok('该团队统计已加载', stat('应打卡项') === (initial === 't-1' ? '2' : '0'), stat('应打卡项'));
+        ok('管理员团队按 auth UID 存储', stored === initial, stored);
+        change(select, target);
+        const switched = await waitFor(() => document.getElementById('campus-app').textContent.includes(NAMES[target]));
+        ok('change-team 真实切换团队', switched);
+        ok('切换后按 auth UID 持久化', localStorage.getItem(savedKey) === target, localStorage.getItem(savedKey));
+        sessionStorage.setItem(PHASE, '1');
+        sessionStorage.setItem(PHASE + ':team', target);
+        sessionStorage.setItem(PHASE_LINES, JSON.stringify(lines));
+        location.reload();
+        return;
+      }
+    }
+
+    if (scenario === 'teacher') {
+      ok('教师团队页可见', await openReports());
+      ok('教师全团队统计覆盖 2 人', stat('应打卡项') === '2', stat('应打卡项'));
+      ok('教师全团队已完成 2 项', stat('已打卡项') === '2', stat('已打卡项'));
+      ok('报表/导出取数不加载照片', window.__fake.calls.storage === 0, String(window.__fake.calls.storage));
+
+      click($('[data-view="classes"]'));
+      await waitFor(() => $('#class-select'));
+      change($('#class-select'), 'c-1');
+      await waitFor(() => $('[data-act="view-student-checkins"][data-profile="p-s1"]'));
+      click($('[data-act="view-student-checkins"][data-profile="p-s1"]'));
+      const filtered = await waitFor(() => document.getElementById('campus-app').textContent.includes('指定学生：学生甲') && stat('应打卡项') === '1', 12000);
+      ok('学生筛选让学生统计进入报表', filtered, document.querySelector('.stats') ? document.querySelector('.stats').textContent : 'no stats');
+      ok('筛选后应打卡只算该学生', stat('应打卡项') === '1', stat('应打卡项') || 'empty');
+      ok('筛选后已完成只算该学生', stat('已打卡项') === '1', stat('已打卡项') || 'empty');
+
+      const cap = captureDownloads();
+      try {
+        await waitFor(() => $('[data-act="export-report"]'));
+        const detailBlob = await cap.next(() => click($('[data-act="export-report"]')));
+        const detailText = detailBlob ? await detailBlob.text() : '';
+        const detailRows = parseCsv(detailText);
+        ok('明细页导出生成 CSV', Boolean(detailBlob), detailRows.length + ' 行');
+        ok('明细页导出只含该学生', detailRows.length === 2 && detailRows[1][1] === '学生甲', detailText.slice(0, 90));
+
+        // 学生明细 → 切到另一个班级导出：乙班只有学生乙，若旧筛选残留则会漏掉学生乙
+        click($('[data-view="classes"]'));
+        await waitFor(() => $('#class-select'));
+        change($('#class-select'), 'c-2');
+        await waitFor(() => $('[data-act="export-class"]'));
+        const classPage = document.getElementById('campus-app').textContent;
+        const classBlob = await cap.next(() => click($('[data-act="export-class"]')));
+        const classText = classBlob ? await classBlob.text() : '';
+        const classRows = parseCsv(classText);
+        ok('学生明细后切班级导出另一班学生', classRows.length === 2 && classRows[1][1] === '学生乙', classRows.length + ' 行');
+        ok('切班级导出不残留旧学生筛选', !classText.includes('学生甲'), classText.slice(0, 90));
+        ok('班级导出与该班级页面一致', classPage.includes('1 / 1') && classRows.length === 2, classPage.includes('1 / 1') ? '页面 1 / 1' : '页面缺少 1 / 1');
+
+        // 离开明细后回到报表导出：必须是全团队两名学生
+        click($('[data-view="reports"]'));
+        await waitFor(() => $('[data-act="export-report"]'));
+        const teamBlob = await cap.next(() => click($('[data-act="export-report"]')));
+        const teamText = teamBlob ? await teamBlob.text() : '';
+        const teamRows = parseCsv(teamText);
+        ok('离开明细后团队报表导出全团队', teamRows.length === 3 && teamText.includes('学生甲') && teamText.includes('学生乙'), teamRows.length + ' 行');
+      } finally {
+        cap.restore();
+      }
+
+      click($('[data-view="reports"]'));
+      await waitFor(() => document.getElementById('campus-app').textContent.includes('统计与导出'));
+      const noPill = !document.getElementById('campus-app').textContent.includes('指定学生');
+      ok('离开报表后筛选状态已清空', noPill);
+
+      // 再次设置学生筛选，然后在报表页直接切换团队：必须清空筛选
+      click($('[data-view="classes"]'));
+      await waitFor(() => $('#class-select'));
+      change($('#class-select'), 'c-1');
+      await waitFor(() => $('[data-act="view-student-checkins"][data-profile="p-s1"]'));
+      click($('[data-act="view-student-checkins"][data-profile="p-s1"]'));
+      await waitFor(() => document.getElementById('campus-app').textContent.includes('指定学生：学生甲'), 12000);
+      change($('.team-select'), 't-2');
+      const clearedBySwitch = await waitFor(() => document.getElementById('campus-app').textContent.includes('海棠校园团队二') && !document.getElementById('campus-app').textContent.includes('指定学生'), 12000);
+      ok('切换团队会清空学生筛选状态', clearedBySwitch);
+      change($('.team-select'), 't-1');
+      await waitFor(() => { const h = document.querySelector('.page-head h1'); return h && h.textContent === '海棠校园团队'; }, 12000);
+      ok('普通用户团队按个人资料存储', localStorage.getItem('campus-team-p-t1') === 't-1' && !localStorage.getItem('campus-admin-team-auth-teacher-1'), localStorage.getItem('campus-team-p-t1'));
+    }
+
+    if (scenario === 'pagination') {
+      click($('[data-view="reports"]'));
+      const loaded = await waitFor(() => stat('应打卡项') === '2100', 30000);
+      ok('超过旧 400 计划上限仍完整读取', loaded, stat('应打卡项'));
+      ok('超过旧 2000 打卡上限仍完整读取', stat('已打卡项') === '2100', stat('已打卡项'));
+      ok('完成率按完整数据计算', stat('完成率') === '100.0%', stat('完成率'));
+      ok('计划与打卡都发生多页请求', (window.__fake.calls.range.campus_task_plans || 0) > 1 && (window.__fake.calls.range.campus_checkins || 0) > 1,
+        'plans=' + (window.__fake.calls.range.campus_task_plans || 0) + ' checkins=' + (window.__fake.calls.range.campus_checkins || 0));
+    }
+
+    if (scenario === 'bulk') {
+      click($('[data-view="reports"]'));
+      const loaded = await waitFor(() => stat('应打卡项') === '12050', 90000);
+      ok('12050 条打卡的报表完整读取', loaded, '应打卡=' + (stat('应打卡项') || 'empty'));
+      ok('已完成与应打卡相等', stat('已打卡项') === '12050', stat('已打卡项'));
+      ok('完成率为 100%', stat('完成率') === '100.0%', stat('完成率'));
+
+      const batches = window.__fake.calls.profileBatches;
+      const expectedIds = 242; // 241 名学生 + 1 名老师
+      const group = [];
+      let sum = 0;
+      for (const batch of batches) {
+        group.push(batch);
+        sum += batch.length;
+        if (sum >= expectedIds) break;
+      }
+      const flat = group.flat();
+      const unique = new Set(flat);
+      ok('学生资料 ID 分批读取', group.length >= 2 && group.every((b) => b.length <= 150), group.map((b) => b.length).join('+'));
+      ok('分批 ID 不重不漏', sum === expectedIds && unique.size === expectedIds, 'total=' + sum + ' unique=' + unique.size);
+
+      const cap = captureDownloads();
+      try {
+        const blob = await cap.next(() => click($('[data-act="export-report"]')));
+        const text = blob ? await blob.text() : '';
+        const rows = parseCsv(text);
+        const combos = new Set();
+        rows.slice(1).forEach((r) => combos.add(r[0] + '|' + r[1] + '|' + r[3]));
+        ok('CSV 含全部 12050 条记录', rows.length === 12051, rows.length + ' 行（含表头）');
+        ok('CSV 组合唯一且不重不漏', combos.size === 12050, 'combos=' + combos.size);
+        ok('CSV 只包含已打卡记录', rows.slice(1).every((r) => r[4] === '按时'));
+
+        // 中途分页失败：不生成半份导出
+        window.__fake.failPage('campus_checkins', 40);
+        const before = cap.blobs.length;
+        click($('[data-act="export-report"]'));
+        const failed = await waitFor(() => document.querySelector('#campus-toast').textContent.includes('simulated_page_error'), 20000);
+        ok('12000+ 导出中途失败被阻断', failed, document.querySelector('#campus-toast').textContent);
+        ok('中途失败不生成半份 CSV', cap.blobs.length === before, String(cap.blobs.length - before));
+      } finally {
+        cap.restore();
+        window.__fake.failPage('', 0);
+      }
+    }
+
+    if (scenario === 'error') {
+      click($('[data-view="reports"]'));
+      await waitFor(() => document.getElementById('campus-app').textContent.includes('统计与导出'));
+      const cap = captureDownloads();
+      try {
+        window.__fake.failPage('campus_checkins', 3);
+        const blob = await cap.next(() => click($('[data-act="export-report"]')));
+        const failed = await waitFor(() => document.querySelector('#campus-toast').textContent.includes('simulated_page_error'), 20000);
+        ok('取数错误时导出被阻断', failed);
+        ok('取数错误时不生成下载', blob === null && cap.blobs.length === 0, String(cap.blobs.length));
+      } finally {
+        cap.restore();
+        window.__fake.failPage('', 0);
+      }
+    }
+  } catch (error) {
+    lines.push('FAIL 测试运行  ' + String(error && error.stack || error));
+  }
+
+  const failures = lines.filter((line) => line.startsWith('FAIL')).length;
+  lines.unshift('DIAG adapter=' + (typeof window.SupabaseAdapter) + ' fake=' + (typeof window.__fake) + ' app=' + (document.getElementById('campus-app').innerHTML.length) + ' errors=' + (window.__errors || []).join(' | '));
+  document.getElementById('out').textContent = lines.join('\n') + '\n\nTotal ' + lines.length + ' checks, ' + failures + ' failures';
+  document.getElementById('out').className = failures ? 'fail' : '';
+  document.documentElement.dataset.testDone = '1';
+  document.title = 'Campus Fix Test ' + scenario + ' · fail=' + failures;
+})();
+</script>
+</body>
+</html>

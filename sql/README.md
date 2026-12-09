@@ -27,7 +27,7 @@ npm i                      # 只装测试用的两个包，站点本身没有构
 node sql/verify.mjs        # 23 项：表结构与约束
 node sql/verify-rls.mjs    # 25 项：四种身份的行级权限
 node sql/verify-fn.mjs     # 44 项：16 个函数 + 定时任务分支
-node sql/verify-campus.mjs # 31 项：校园表、角色隔离、邀请限速/任务/图片提交
+node sql/verify-campus.mjs # 31 项：校园表、角色隔离、邀请限速/任务/图片提交（含图片用例，非照片回归不要直接跑）
 ```
 
 这三套跑在 WASM 版 PostgreSQL 上，不需要装数据库。适配层的契约测试用无头 Chrome：
@@ -43,14 +43,14 @@ chrome --headless --dump-dom tests/adapter-test.html
 
 ## 校园团队版（与旧版数据隔离）
 
-校园团队版使用独立的 `campus_*` 表、权限函数和私有 Storage 桶，不改变旧版 `groups / users / tasks / checkins` 的含义。部署时先完成旧版 `01`–`07`，再按顺序执行：
+校园团队版使用独立的 `campus_*` 表、权限函数和私有 Storage 桶，不改变旧版 `groups / users / tasks / checkins` 的含义。**本版校园验收只执行 08、09、10，不执行 11、不做照片上传验收**。部署时先完成旧版 `01`–`07`，再按顺序执行：
 
 | 顺序 | 文件 | 作用 |
 |---|---|---|
 | 8 | `08-campus-schema.sql` | 校园账号、团队、成员、班级、任务计划、子项、打卡照片及清理队列 |
 | 9 | `09-campus-security.sql` | 邀请码、团队/班级加入、任务和打卡 RPC，及校园数据 RLS |
 | 10 | `10-campus-storage.sql` | 建立 `campus-checkins` 私有桶，并按团队成员限制图片读写 |
-| 11 | `11-campus-photo-retention.sql` | 管理员永久删除队列及 Storage 后台清理任务 |
+| 11 | `11-campus-photo-retention.sql` | 管理员永久删除队列及 Storage 后台清理任务（本版不执行；校园版前端已关闭永久删除入口） |
 
 首次开通时，部署维护人需把已登录的系统管理员 Auth UID 手动加入受保护的管理员表；不要给前端 service key：
 
@@ -62,4 +62,4 @@ on conflict (auth_uid) do nothing;
 
 校园版的找回密码流程使用邮箱一次性验证码。上线前需在 Supabase Auth 的密码重设邮件模板中发送 `{{ .Token }}` 验证码；默认只含重设链接的模板与页面的验证码输入方式不匹配。
 
-`11` 依赖 Supabase 的 `pg_net`、`pg_cron` 和 Vault，并从 Vault 读取已由旧版 `07-retention.sql` 使用的 `service_role_key`。硬删除先清除数据库记录并把图片路径写入队列；只有 Storage 返回成功或对象已不存在，后台任务才标记图片已清理。`node sql/verify-campus.mjs` 在本地验证校园表、RPC 与 RLS；PGlite 不包含 Supabase Storage/Vault 元数据，以上 Supabase 侧策略与定时任务仍需在目标环境单独验收。
+本版不执行 `11`；以下仅说明仓库内该脚本的用途，不代表本版已部署或已验收。`11` 依赖 Supabase 的 `pg_net`、`pg_cron` 和 Vault，并从 Vault 读取已由旧版 `07-retention.sql` 使用的 `service_role_key`。硬删除先清除数据库记录并把图片路径写入队列；只有 Storage 返回成功或对象已不存在，后台任务才标记图片已清理。`node sql/verify-campus.mjs` 在本地验证校园表、RPC 与 RLS；PGlite 不包含 Supabase Storage/Vault 元数据，以上 Supabase 侧策略与定时任务仍需在目标环境单独验收。

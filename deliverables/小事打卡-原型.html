@@ -390,6 +390,15 @@ body.editing .btn{opacity:.85}
   <span class="tb-hint">Ctrl＋滚轮缩放画布 · 编辑/标注态再点一次退出</span>
 </div>
 
+<div class="change-hub no-drag" id="changeHub">
+  <b>本次改动</b>
+  <button type="button" data-jump="学生团队搜索">32 位代号搜索</button>
+  <button type="button" data-jump="老师团队总览">教师真实切换团队</button>
+  <button type="button" data-jump="系统管理员团队统计">管理员团队统计 / 切换</button>
+  <button type="button" data-jump="老师任务管理">永久删除入口关闭</button>
+  <button type="button" data-jump="系统管理员团队统计">分页与取数错误态</button>
+</div>
+
 <!-- ============================ 屏内容（只改这一段） ============================ -->
 <div class="stage" id="stage">
 <!-- @screens:begin -->
@@ -447,6 +456,10 @@ body.editing .btn{opacity:.85}
 .mbtn.ghost{background:var(--brand-l);color:#087F75}.mfield{margin:9px 0}.mfield label{display:block;font-size:10.5px;font-weight:650;color:var(--ink2);margin-bottom:4px}.mfield input{width:100%;height:37px;border:1px solid var(--line);border-radius:8px;padding:0 10px;font-size:11px;background:#FFF}.mfield .split{display:flex;gap:6px}.mfield .split input{flex:1;min-width:0}
 .mtabs{display:flex;justify-content:space-around;border-top:1px solid var(--line);background:#FFF;padding:8px 0;color:var(--ink3);font-size:9px}.mtabs span{cursor:pointer}.mtabs span.on{color:#087F75;font-weight:750}
 .formhint{font-size:9px;color:var(--ink3);line-height:1.5;margin:8px 0}.mcheckbox{display:flex;gap:5px;align-items:center;color:var(--ink3);font-size:9px}
+.change-hub{margin:10px 26px 0;padding:8px 10px;border:1px solid var(--line);background:#FFF;border-radius:10px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.change-hub b{font-size:11px;color:var(--ink3);margin-right:4px}
+.change-hub button{min-height:28px;padding:4px 9px;border:1px solid var(--line);border-radius:7px;background:#FFF;color:var(--ink2);font-size:10.5px;font-weight:650;cursor:pointer}
+.change-hub button.on{background:var(--brand-l);border-color:#B6E8E2;color:#087F75}
 @media(max-width:760px){.desk{width:920px}.stage{padding:14px}.pstats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>
 
@@ -509,13 +522,13 @@ body.editing .btn{opacity:.85}
   <div class="phone-cap">学生 · 搜索团队与班级</div><div class="frame"><div class="body">
     <div class="mbrand"><b>搜索并加入</b><span data-goto="学生团队打卡">返回团队</span></div>
     <div class="mcard"><div class="mrow"><b>校园团队</b><span class="pill">使用团队代号</span></div>
-      <div class="mfield"><label>团队代号</label><div class="split"><input value="HT-2048"><button class="pbtn small" data-act="search-team">搜索</button></div></div>
-      <div class="mrow" style="padding:8px 0"><div><b>海棠校园团队</b><small>HT-2048 · 42 名成员</small></div><span class="pill">已加入</span></div>
+      <div class="mfield"><label>团队代号（32 位）</label><div class="split"><input value="A1B2C3D4E5F60718293A4B5C6D7E8F90" maxlength="32" aria-label="团队代号"><button class="pbtn small" data-act="search-team">搜索</button></div></div>
+      <div class="mrow" style="padding:8px 0"><div><b>海棠校园团队</b><small>A1B2C3D4E5F60718293A4B5C6D7E8F90 · 42 名成员</small></div><span class="pill">已加入</span></div>
       <button class="mbtn ghost" data-act="join-team">加入校园团队</button>
     </div>
     <div class="mcard"><div class="mrow"><b>班级</b><span class="pill">由老师创建</span></div>
-      <div class="mfield"><label>班级代号</label><div class="split"><input placeholder="输入班级代号"><button class="pbtn small" data-act="search-class">搜索</button></div></div>
-      <div class="mrow" style="padding:8px 0"><div><b>初二 3 班</b><small>所属团队：海棠校园团队</small></div><span class="pill">可加入</span></div>
+      <div class="mfield"><label>班级代号（32 位）</label><div class="split"><input value="F0E1D2C3B4A5968778695A4B3C2D1E0F" maxlength="32" placeholder="输入 32 位班级代号" aria-label="班级代号"><button class="pbtn small" data-act="search-class">搜索</button></div></div>
+      <div class="mrow" style="padding:8px 0"><div><b>初二 3 班</b><small>班级代号 F0E1D2C3B4A5968778695A4B3C2D1E0F · 所属团队</small></div><span class="pill">可加入</span></div>
       <button class="mbtn" data-act="join-class">加入班级</button>
     </div>
     <p class="formhint">每名学生可加入一个校园团队和一个班级。加入班级前需先加入其所属团队。</p>
@@ -537,20 +550,20 @@ body.editing .btn{opacity:.85}
   </div><div class="mtabs"><span class="on" data-goto="学生团队打卡">团队打卡</span><span data-goto="学生团队搜索">搜索加入</span><span>我的</span></div></div>
 </div>
 
-<div class="desk" data-screen="老师团队总览" data-group="teacher">
-  <div class="screenbar"><div class="screenname">校园团队打卡</div><div class="mrow"><span class="pill">老师 · 绑定 3 个团队</span><button class="pbtn small" data-act="switch-team">切换团队⌄</button></div></div>
+<div class="desk" data-screen="老师团队总览" data-group="teacher" data-team-sync="full">
+  <div class="screenbar"><div class="screenname">校园团队打卡</div><div class="mrow"><span class="pill">老师 · 绑定 2 个团队</span><select class="pselect" data-team-switch aria-label="切换校园团队"><option selected data-name="海棠校园团队" data-code="A1B2C3D4E5F60718293A4B5C6D7E8F90" data-students="42" data-done="36 / 42" data-rate="85.7%" data-missing="6" data-total="168" data-finished="145" data-left="23" data-r1-total="168" data-r1-finished="145" data-r1-left="23" data-r1-rate="86%" data-r2-total="42" data-r2-finished="38" data-r2-left="4" data-r2-rate="90%" data-r3-total="12" data-r3-finished="10" data-r3-left="2" data-r3-rate="83%" data-missing-names="李同学·初二 3 班·记单词|周同学·初二 1 班·助教拉练|王同学·初二 2 班·助教拉练|赵同学·初二 1 班·记单词|孙同学·初二 3 班·助教拉练|钱同学·初二 2 班·记单词">海棠校园团队</option><option data-name="海棠二队" data-code="B2C3D4E5F60718293A4B5C6D7E8F90A1" data-students="30" data-done="27 / 30" data-rate="90.0%" data-missing="3" data-total="120" data-finished="108" data-left="12" data-r1-total="120" data-r1-finished="108" data-r1-left="12" data-r1-rate="90%" data-r2-total="30" data-r2-finished="27" data-r2-left="3" data-r2-rate="90%" data-r3-total="8" data-r3-finished="7" data-r3-left="1" data-r3-rate="88%" data-missing-names="赵同学·初二 2 班·记单词|孙同学·初二 2 班·助教拉练|钱同学·初二 1 班·记单词">海棠二队</option></select></div></div>
   <div class="screenbody"><aside class="pnav"><div class="brandmark">小事打卡</div><div class="navitem on">团队总览</div><div class="navitem" data-goto="老师班级统计">班级打卡</div><div class="navitem" data-goto="老师任务管理">任务管理</div><div class="navitem">我的团队</div></aside>
-    <main class="pmain"><div class="pheader"><div><h2>海棠校园团队</h2><p>团队代号 HT-2048 · 今日打卡概览</p></div><div class="mrow"><button class="pbtn" data-act="export-team">导出统计</button><button class="pbtn primary" data-goto="老师任务管理">布置任务</button></div></div>
-      <div class="pstats"><div class="pstat"><b>42</b><span>团队学生</span></div><div class="pstat"><b>36 / 42</b><span>今日已打卡</span></div><div class="pstat"><b>85.7%</b><span>完成率</span></div><div class="pstat"><b>6</b><span>未打卡</span></div></div>
-      <div class="pfilter"><span class="pselect">校园团队：海棠校园团队⌄</span><span class="pselect">日期：今天⌄</span><span class="pill">图片打卡</span><button class="pbtn small" data-act="export-team">导出当前筛选</button></div>
+    <main class="pmain"><div class="pheader"><div><h2 data-team-name>海棠校园团队</h2><p>团队代号 <span data-team-code>A1B2C3D4E5F60718293A4B5C6D7E8F90</span> · 今日打卡概览</p></div><div class="mrow"><button class="pbtn" data-act="export-team">导出统计</button><button class="pbtn primary" data-goto="老师任务管理">布置任务</button></div></div>
+      <div class="pstats"><div class="pstat"><b data-team-stat="students">42</b><span>团队学生</span></div><div class="pstat"><b data-team-stat="done">36 / 42</b><span>今日已打卡</span></div><div class="pstat"><b data-team-stat="rate">85.7%</b><span>完成率</span></div><div class="pstat"><b data-team-stat="missing">6</b><span>未打卡</span></div></div>
+      <div class="pfilter"><span class="pselect">校园团队：<span data-team-name>海棠校园团队</span>⌄</span><span class="pselect">日期：今天⌄</span><span class="pill">图片打卡</span><button class="pbtn small" data-act="export-team">导出当前筛选</button></div>
       <div class="pcard"><div class="mrow" style="margin-bottom:9px"><h3 style="margin:0">各模块完成情况</h3><span class="formhint">老师可查看本团队学生提交的图片</span></div>
         <table class="ptable"><thead><tr><th>任务模块</th><th>对象</th><th>应打卡</th><th>已打卡</th><th>未打卡</th><th>完成率</th><th>操作</th></tr></thead><tbody>
-          <tr><td><b>助教拉练</b><br><span class="formhint">4 项子打卡 · 周一/三/五</span></td><td>全团队</td><td>168</td><td>145</td><td>23</td><td><div class="pbar"><i style="width:86%"></i></div></td><td><button class="pbtn small" data-goto="老师班级统计">查看</button></td></tr>
-          <tr><td><b>记单词</b><br><span class="formhint">单项任务 · 每日</span></td><td>初二 3 班</td><td>42</td><td>38</td><td>4</td><td><div class="pbar"><i style="width:90%"></i></div></td><td><button class="pbtn small" data-goto="老师班级统计">查看</button></td></tr>
-          <tr><td><b>课外阅读</b></td><td>指定 12 人</td><td>12</td><td>10</td><td>2</td><td><div class="pbar"><i style="width:83%"></i></div></td><td><button class="pbtn small" data-goto="老师班级统计">查看</button></td></tr>
+          <tr><td><b>助教拉练</b><br><span class="formhint">4 项子打卡 · 周一/三/五</span></td><td>全团队</td><td data-team-cell="r1-total">168</td><td data-team-cell="r1-finished">145</td><td data-team-cell="r1-left">23</td><td><div class="pbar"><i data-team-bar="r1-rate" style="width:86%"></i></div></td><td><button class="pbtn small" data-goto="老师班级统计">查看</button></td></tr>
+          <tr><td><b>记单词</b><br><span class="formhint">单项任务 · 每日</span></td><td>初二 3 班</td><td data-team-cell="r2-total">42</td><td data-team-cell="r2-finished">38</td><td data-team-cell="r2-left">4</td><td><div class="pbar"><i data-team-bar="r2-rate" style="width:90%"></i></div></td><td><button class="pbtn small" data-goto="老师班级统计">查看</button></td></tr>
+          <tr><td><b>课外阅读</b></td><td>指定 12 人</td><td data-team-cell="r3-total">12</td><td data-team-cell="r3-finished">10</td><td data-team-cell="r3-left">2</td><td><div class="pbar"><i data-team-bar="r3-rate" style="width:83%"></i></div></td><td><button class="pbtn small" data-goto="老师班级统计">查看</button></td></tr>
         </tbody></table>
       </div>
-      <div class="pgrid2" style="margin-top:10px"><div class="pcard"><h3>今日未打卡 · 6 人</h3><div class="mrow"><span>李同学 · 初二 3 班</span><span class="pill gray">记单词</span></div><div class="mrow" style="margin-top:8px"><span>周同学 · 初二 1 班</span><span class="pill gray">助教拉练</span></div></div><div class="pcard"><h3>团队代号</h3><div class="mrow"><b style="font-size:17px;letter-spacing:1px">HT-2048</b><button class="pbtn small" data-act="copy-team">复制</button></div><p class="formhint">学生使用此代号搜索并加入团队。</p></div></div>
+      <div class="pgrid2" style="margin-top:10px"><div class="pcard"><h3 data-team-missing-title>今日未打卡 · 6 人</h3><div data-team-missing-list><div class="mrow"><span>李同学 · 初二 3 班</span><span class="pill gray">记单词</span></div><div class="mrow" style="margin-top:8px"><span>周同学 · 初二 1 班</span><span class="pill gray">助教拉练</span></div></div></div><div class="pcard"><h3>团队代号</h3><div class="mrow"><b style="font-size:11px;letter-spacing:.5px;word-break:break-all" data-team-code>A1B2C3D4E5F60718293A4B5C6D7E8F90</b><button class="pbtn small" data-act="copy-team">复制</button></div><p class="formhint">学生使用此代号搜索并加入团队。</p></div></div>
     </main></div>
 </div>
 
@@ -592,9 +605,9 @@ body.editing .btn{opacity:.85}
         <div class="pnotice" style="margin-top:10px">截止后 24 小时内可补交；记录补交时长。所有日期按上海时区计算。</div>
         <div class="psection">已布置任务</div><div class="mrow" style="padding:8px 0;border-bottom:1px solid #EEF2F6"><span>助教拉练 · 4 项</span><span class="pill">进行中</span></div>
         <div class="mrow" style="padding:8px 0"><span>记单词 · 单项</span><span class="pill gray">已结束</span></div>
-        <div class="mrow" style="gap:5px;flex-wrap:wrap"><button class="pbtn small" data-act="withdraw">撤回</button><button class="pbtn small" data-act="end">结束</button><button class="pbtn small danger" data-act="delete-task">删除</button></div>
+        <div class="mrow" style="gap:5px;flex-wrap:wrap"><button class="pbtn small" data-act="withdraw">撤回</button><button class="pbtn small" data-act="end">结束</button><button class="pbtn small danger" data-act="delete-task">删除（隐藏）</button></div>
       </section></div>
-      <div class="pnotice" style="margin-top:10px">删除任务只隐藏任务定义，历史打卡和统计保留；永久清除由系统管理员操作。</div>
+      <div class="pnotice" style="margin-top:10px">删除任务只隐藏任务定义，历史打卡和统计保留；本版不提供永久删除入口。</div>
     </main></div>
 </div>
 
@@ -604,13 +617,13 @@ body.editing .btn{opacity:.85}
     <main class="pmain"><div class="pheader"><div><h2>海棠校园团队</h2><p>团队代号 HT-2048 · 负责人可查看本团队打卡</p></div><div class="mrow"><button class="pbtn" data-act="export-missing">导出未打卡名单</button><button class="pbtn primary" data-goto="老师任务管理">布置任务</button></div></div>
       <div class="pstats"><div class="pstat"><b>42</b><span>在册学生</span></div><div class="pstat"><b>36</b><span>今日已打卡</span></div><div class="pstat"><b>6</b><span>未打卡人数</span></div><div class="pstat"><b>85.7%</b><span>今日完成率</span></div></div>
       <div class="pgrid2"><div class="pcard"><h3>今日未打卡</h3><table class="ptable"><thead><tr><th>姓名</th><th>班级</th><th>待完成任务</th></tr></thead><tbody><tr><td>李同学</td><td>初二 3 班</td><td>记单词</td></tr><tr><td>周同学</td><td>初二 1 班</td><td>助教拉练</td></tr><tr><td>王同学</td><td>初二 2 班</td><td>助教拉练、记单词</td></tr></tbody></table><button class="pbtn small" data-act="export-missing" style="margin-top:9px">导出名单 CSV</button></div>
-        <div class="pcard"><h3>团队管理</h3><div class="psection">团队代号</div><div class="mrow"><b style="font-size:17px">HT-2048</b><button class="pbtn small" data-act="copy-team">复制</button></div><div class="psection">团队操作</div><button class="pbtn danger" data-act="hide-team">删除校园团队</button><p class="formhint">删除后团队从常规列表隐藏，历史任务、照片和统计保留；永久清除由系统管理员处理。</p></div></div>
+        <div class="pcard"><h3>团队管理</h3><div class="psection">团队代号</div><div class="mrow"><b style="font-size:11px;letter-spacing:.5px;word-break:break-all">A1B2C3D4E5F60718293A4B5C6D7E8F90</b><button class="pbtn small" data-act="copy-team">复制</button></div><div class="psection">团队操作</div><button class="pbtn danger" data-act="hide-team">删除校园团队</button><p class="formhint">删除后团队从常规列表隐藏，历史任务、照片和统计保留；本版不提供永久删除入口。</p></div></div>
     </main></div>
 </div>
 
 <div class="desk" data-screen="系统管理员邀请码" data-group="admin">
   <div class="screenbar"><div class="screenname">系统管理 · 邀请码</div><div class="mrow"><span class="pill">系统管理员</span><span class="formhint">权限码发放中心</span></div></div>
-  <div class="screenbody"><aside class="pnav"><div class="brandmark">小事打卡</div><div class="navitem on">邀请码管理</div><div class="navitem">账号与团队</div><div class="navitem">操作记录</div></aside>
+  <div class="screenbody"><aside class="pnav"><div class="brandmark">小事打卡</div><div class="navitem on">邀请码管理</div><div class="navitem" data-goto="系统管理员团队统计">团队统计</div><div class="navitem">操作记录</div></aside>
     <main class="pmain"><div class="pheader"><div><h2>创建邀请码</h2><p>按权限类型配置发放范围和可注册人数；新角色可从角色配置扩展。</p></div><button class="pbtn primary" data-act="create-invite">生成邀请码</button></div>
       <div class="pcard"><div class="pform"><div class="pfield"><label>权限类型</label><span class="pselect">学生 / 教师 / 团队负责人⌄</span></div><div class="pfield"><label>可注册人数</label><input class="pinput" type="number" value="30" min="1"></div>
         <div class="pfield"><label>绑定校园团队（教师码必选）</label><span class="pselect">选择团队 HT-2048⌄</span></div><div class="pfield"><label>有效期（可选）</label><input class="pinput" value="不设置，到管理员撤销为止"></div>
@@ -625,6 +638,21 @@ body.editing .btn{opacity:.85}
     </main></div>
 </div>
 
+<div class="desk" data-screen="系统管理员团队统计" data-group="admin">
+  <div class="screenbar"><div class="screenname">管理员 · 团队统计</div><div class="mrow"><span class="pill">系统管理员 · 未登记校园资料</span><select class="pselect" data-team-switch aria-label="切换团队"><option selected data-name="海棠校园团队" data-code="A1B2C3D4E5F60718293A4B5C6D7E8F90" data-students="2" data-done="1 / 2" data-rate="50.0%" data-missing="1" data-total="2" data-finished="1" data-left="1">海棠校园团队</option><option data-name="海棠二队" data-code="B2C3D4E5F60718293A4B5C6D7E8F90A1" data-students="1" data-done="0 / 1" data-rate="0.0%" data-missing="1" data-total="1" data-finished="0" data-left="1">海棠二队</option></select></div></div>
+  <div class="screenbody"><aside class="pnav"><div class="brandmark">小事打卡</div><div class="navitem" data-goto="系统管理员邀请码">邀请码管理</div><div class="navitem on">团队统计</div><div class="navitem">账号与团队</div></aside>
+    <main class="pmain"><div class="pheader"><div><h2 data-team-name>海棠校园团队</h2><p>团队代号 <span data-team-code>A1B2C3D4E5F60718293A4B5C6D7E8F90</span> · 管理员可查看隐藏团队历史</p></div><div class="mrow"><button class="pbtn" data-act="export-team">导出当前统计</button><button class="pbtn primary" data-act="retry-fetch">重试读取</button></div></div>
+      <div class="pfilter"><select class="pselect" data-team-switch aria-label="筛选团队"><option selected data-name="海棠校园团队" data-code="A1B2C3D4E5F60718293A4B5C6D7E8F90" data-students="2" data-done="1 / 2" data-rate="50.0%" data-missing="1" data-total="2" data-finished="1" data-left="1">海棠校园团队</option><option data-name="海棠二队" data-code="B2C3D4E5F60718293A4B5C6D7E8F90A1" data-students="1" data-done="0 / 1" data-rate="0.0%" data-missing="1" data-total="1" data-finished="0" data-left="1">海棠二队</option></select><span class="pselect">日期：今天⌄</span><span class="pselect">班级：全部⌄</span><span class="pill" data-student-pill>指定学生：学生甲</span><button class="pbtn small" data-act="clear-student">查看全团队</button></div>
+      <div class="pstats"><div class="pstat"><b data-team-stat="students">1</b><span>团队学生</span></div><div class="pstat"><b data-team-stat="done">1 / 1</b><span>今日已打卡</span></div><div class="pstat"><b data-team-stat="rate">100.0%</b><span>完成率</span></div><div class="pstat"><b data-team-stat="missing">0</b><span>未打卡</span></div></div>
+      <div class="pcard"><div class="mrow" style="margin-bottom:9px"><h3 style="margin:0">各任务完成情况</h3><span class="formhint">未登记校园资料也可选团队；切换按 auth UID 保存</span></div>
+        <table class="ptable"><thead><tr><th>任务模块</th><th>对象</th><th>应打卡</th><th>已打卡</th><th>未打卡</th><th>完成率</th></tr></thead><tbody>
+          <tr><td><b>全团队任务</b></td><td>指定学生甲</td><td data-team-stat="total">1</td><td data-team-stat="finished">1</td><td data-team-stat="left">0</td><td><div class="pbar"><i data-team-bar="rate" style="width:100%"></i></div></td></tr>
+        </tbody></table>
+      </div>
+      <div class="pgrid2" style="margin-top:10px"><div class="pcard"><h3>完整分页读取</h3><p class="formhint">550 个团队 / 2100 个计划 / 12050 条打卡；按服务端实际返回量推进，稳定排序直到空页。旧 500/400/2000/12000 上限不再静默截断。</p></div><div class="pcard"><h3>取数错误态</h3><div class="pnotice" style="border:1px solid #F5C8C4;background:#FFF7F6;color:#B42318">第 2 页读取失败，导出已停止，不会生成半份 CSV。<div class="mrow" style="margin-top:8px"><button class="pbtn small danger" data-act="retry-fetch">重试</button></div></div></div></div>
+    </main></div>
+</div>
+
 <script>
 window.__PROJECT_KIT__=[];
 (function(){
@@ -633,8 +661,57 @@ window.__PROJECT_KIT__=[];
     if(b.dataset.act==='toggle-pwd'){var input=b.parentElement.querySelector('[data-pwd-field]');if(input){input.type=input.type==='password'?'text':'password';b.textContent=input.type==='password'?'显示':'隐藏';}}
     if(b.dataset.act==='send-code'){b.textContent='已发送';b.disabled=true;setTimeout(function(){b.disabled=false;b.textContent='重新发送';},1500);}
     if(b.dataset.act==='add-subtask'){var host=b.parentElement;var row=document.createElement('div');row.className='pchild';row.innerHTML='<span>新增子任务</span><span>设置时间</span><span>选择打卡日</span><span>选择对象</span>';host.insertBefore(row,b);}
+    if(b.dataset.act==='retry-fetch'){b.textContent='已重试';var n=b.closest('.pnotice');if(n)n.innerHTML='重试仍在第 2 页失败，导出继续停止，不会生成半份 CSV。<div class="mrow" style="margin-top:8px"><button class="pbtn small danger" data-act="retry-fetch">重试</button></div>';}
+    if(b.dataset.act==='clear-student'){var desk=b.closest('.desk');var sel=desk&&desk.querySelector('[data-team-switch]');if(sel&&window.__protoApplyFacts)window.__protoApplyFacts(desk,sel.options[sel.selectedIndex]);if(desk&&window.__protoRemovePill)window.__protoRemovePill(desk);b.textContent='已看全团队';}
     if(b.dataset.act==='withdraw'||b.dataset.act==='end'||b.dataset.act==='delete-task'||b.dataset.act==='revoke-invite'||b.dataset.act==='hide-team'){b.classList.toggle('active');b.textContent=b.classList.contains('active')?'已选择':'已取消';}
   });
+})();
+
+(function(){
+  function camel(key){return key.replace(/-([a-z])/g,function(_,c){return c.toUpperCase();});}
+  function applyFacts(desk,opt){
+    if(!desk||!opt)return;
+    desk.querySelectorAll('[data-team-name]').forEach(function(el){el.textContent=opt.dataset.name||opt.textContent;});
+    desk.querySelectorAll('[data-team-code]').forEach(function(el){el.textContent=opt.dataset.code||'';});
+    desk.querySelectorAll('[data-team-stat]').forEach(function(el){var k=el.dataset.teamStat;if(k&&opt.dataset[k]!=null)el.textContent=opt.dataset[k];});
+    desk.querySelectorAll('[data-team-cell]').forEach(function(el){var v=opt.dataset[camel(el.dataset.teamCell)];if(v!=null)el.textContent=v;});
+    desk.querySelectorAll('[data-team-bar]').forEach(function(el){var v=opt.dataset[camel(el.dataset.teamBar)];if(v)el.style.width=v;});
+    var title=desk.querySelector('[data-team-missing-title]');
+    if(title&&opt.dataset.missing!=null)title.textContent='今日未打卡 · '+opt.dataset.missing+' 人';
+    var list=desk.querySelector('[data-team-missing-list]');
+    if(list){
+      var names=(opt.dataset.missingNames||'').split('|').filter(Boolean);
+      list.innerHTML=names.map(function(row,i){var p=row.split('·');return '<div class="mrow"'+(i?' style="margin-top:8px"':'')+'><span>'+p[0]+' · '+(p[1]||'')+'</span><span class="pill gray">'+(p[2]||'')+'</span></div>';}).join('');
+    }
+  }
+  function removePill(desk){if(desk)desk.querySelectorAll('[data-student-pill]').forEach(function(el){el.remove();});}
+  window.__protoApplyFacts=applyFacts;
+  window.__protoRemovePill=removePill;
+  function applyTeam(sel){
+    var desk=sel.closest('.desk');if(!desk)return;var opt=sel.options[sel.selectedIndex];if(!opt)return;
+    desk.querySelectorAll('[data-team-switch]').forEach(function(other){if(other!==sel)other.value=sel.value;});
+    applyFacts(desk,opt);
+    removePill(desk);
+    var clear=desk.querySelector('[data-act="clear-student"]');if(clear)clear.textContent='查看全团队';
+  }
+  document.querySelectorAll('[data-team-switch]').forEach(function(sel){sel.addEventListener('change',function(){applyTeam(sel);});});
+  document.querySelectorAll('[data-team-sync="full"]').forEach(function(desk){var sel=desk.querySelector('[data-team-switch]');if(sel)applyFacts(desk,sel.options[sel.selectedIndex]);});
+
+  var hub=document.getElementById('changeHub');
+  if(hub){
+    var jump=function(name){
+      var el=document.querySelector('[data-screen="'+name+'"]');if(!el)return;
+      el.scrollIntoView({behavior:'smooth',block:'center'});
+      el.classList.add('ue-flash');setTimeout(function(){el.classList.remove('ue-flash');},1800);
+    };
+    hub.addEventListener('click',function(e){
+      var b=e.target.closest('[data-jump]');if(!b)return;e.preventDefault();
+      hub.querySelectorAll('[data-jump]').forEach(function(x){x.classList.toggle('on',x===b);});
+      jump(b.dataset.jump);
+    });
+    var first=hub.querySelector('[data-jump]');
+    if(first&&!location.search.includes('all=1')){first.classList.add('on');setTimeout(function(){jump(first.dataset.jump);},450);}
+  }
 })();
 </script>
 <!-- @screens:end -->
@@ -3927,7 +4004,7 @@ window.__PROJECT_KIT__=[];
 })();
 </script>
 <!-- @screens-manifest:begin -->
-<script id="ue-screens">window.__SCREENS__ = [{"title":"账号登录","group":"auth"},{"title":"账号注册","group":"auth"},{"title":"找回密码","group":"auth"},{"title":"学生团队打卡","group":"student"},{"title":"学生团队搜索","group":"student"},{"title":"学生提交图片","group":"student"},{"title":"老师团队总览","group":"teacher"},{"title":"老师班级统计","group":"teacher"},{"title":"老师任务管理","group":"teacher"},{"title":"负责人团队看板","group":"leader"},{"title":"系统管理员邀请码","group":"admin"}];</script>
+<script id="ue-screens">window.__SCREENS__ = [{"title":"账号登录","group":"auth"},{"title":"账号注册","group":"auth"},{"title":"找回密码","group":"auth"},{"title":"学生团队打卡","group":"student"},{"title":"学生团队搜索","group":"student"},{"title":"学生提交图片","group":"student"},{"title":"老师团队总览","group":"teacher"},{"title":"老师班级统计","group":"teacher"},{"title":"老师任务管理","group":"teacher"},{"title":"负责人团队看板","group":"leader"},{"title":"系统管理员邀请码","group":"admin"},{"title":"系统管理员团队统计","group":"admin"}];</script>
 <!-- @screens-manifest:end -->
 </body>
 </html>

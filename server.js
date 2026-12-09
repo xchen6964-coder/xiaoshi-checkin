@@ -78,37 +78,66 @@ function proxy(req, res) {
   req.pipe(upstream);
 }
 
-function serveStatic(req, res) {
-  let rel = decodeURIComponent((req.url || '/').split('?')[0].split('#')[0]);
-  if (rel === '/' || rel === '') rel = '/index.html';
+function sendText(res, status, text) {
+  res.writeHead(status, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
+  res.end(text);
+}
 
-  // 站点是公开的（拿到分享链接就能访问），这些目录/文件不该被下载：
-  // 建表脚本与文档、测试、发布标记、.git、以及 server.js 自己。
-  const BLOCKED_DIRS = ['/sql', '/tests', '/docs', '/.git', '/.workbuddy', '/node_modules'];
-  const BLOCKED_FILES = ['/server.js', '/package.json', '/package-lock.json', '/AGENTS.md', '/README.md', '/.gitignore'];
-  const hasDotSegment = rel.split('/').some((seg) => seg.indexOf('.') === 0 && seg !== '');
-  if (hasDotSegment || BLOCKED_FILES.indexOf(rel) >= 0 ||
-      BLOCKED_DIRS.some((d) => rel === d || rel.indexOf(d + '/') === 0)) {
-    res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
-    return res.end('not found');
+// 站点是公开的（拿到分享链接就能访问），这些目录/文件不该被下载：
+// 建表脚本与文档、测试、发布标记、.git、内部临时目录与交付报告，以及 server.js 自己。
+const BLOCKED_DIRS = ['sql', 'tests', 'docs', '.git', '.workbuddy', '.github', 'node_modules', 'deliverables', '原型回传'];
+const BLOCKED_FILES = ['server.js', 'package.json', 'package-lock.json', 'agents.md', 'readme.md', '.gitignore'];
+
+function serveStatic(req, res) {
+  const raw = (req.url || '/').split('?')[0].split('#')[0];
+  let decoded;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch (_) {
+    return sendText(res, 400, 'bad request');
+  }
+  if (decoded.indexOf('\u0000') >= 0) return sendText(res, 400, 'bad request');
+
+  // 统一分隔符后再判断，避免反斜杠和 Windows 大小写绕过屏蔽规则。
+  decoded = decoded.replace(/\\/g, '/');
+  if (decoded === '' || decoded === '/') decoded = '/index.html';
+  if (decoded.charAt(0) !== '/') decoded = '/' + decoded;
+
+  const segments = decoded.split('/').filter((seg) => seg !== '');
+  for (const seg of segments) {
+    if (seg === '.' || seg === '..') return sendText(res, 403, 'forbidden');
+    // Windows 会吞掉结尾的点和空格，也会把冒号当数据流；这类路径直接拒绝。
+    if (/[. ]$/.test(seg) || seg.indexOf(':') >= 0) return sendText(res, 404, 'not found');
+  }
+  if (segments.some((seg) => seg.charAt(0) === '.')) return sendText(res, 404, 'not found');
+
+  const rel = segments.join('/');
+  const lower = rel.toLowerCase();
+  if (BLOCKED_FILES.indexOf(lower) >= 0 ||
+      BLOCKED_DIRS.some((dir) => lower === dir || lower.indexOf(dir + '/') === 0)) {
+    return sendText(res, 404, 'not found');
   }
 
-  const full = path.normalize(path.join(ROOT, rel));
-  if (!full.startsWith(ROOT)) {
-    res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
-    return res.end('forbidden');
+  const full = path.resolve(ROOT, rel);
+  const relative = path.relative(ROOT, full);
+  if (!relative || relative === '..' || relative.indexOf('..' + path.sep) === 0 || path.isAbsolute(relative)) {
+    return sendText(res, 403, 'forbidden');
+  }
+  const served = relative.split(path.sep).join('/').toLowerCase();
+  if (BLOCKED_FILES.indexOf(served) >= 0 ||
+      BLOCKED_DIRS.some((dir) => served === dir || served.indexOf(dir + '/') === 0)) {
+    return sendText(res, 404, 'not found');
+  }
+  if (relative.split(path.sep).some((seg) => /[. ]$/.test(seg) || seg.indexOf(':') >= 0)) {
+    return sendText(res, 404, 'not found');
   }
 
   fs.stat(full, (err, st) => {
-    if (err || !st.isFile()) {
-      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
-      return res.end('not found');
-    }
+    if (err || !st.isFile()) return sendText(res, 404, 'not found');
     const ext = path.extname(full).toLowerCase();
     const type = MIME[ext] || 'application/octet-stream';
     // 页面一律 no-store：否则拿不到新的版本号，改了也看不到（踩过：手机还在跑旧版）。
     // 带 ?v= 的脚本和样式反过来要长缓存——版本号一变 URL 就变，浏览器自然会重下。
-    // 之前这里对所有 js/css 都用 no-store，代价是每次打开都要重下 100KB 左右，弱网下十几秒出不来。
     const hasVer = /[?&]v=/.test(req.url || '');
     let cache;
     if (ext === '.html') cache = 'no-store';
@@ -139,8 +168,14 @@ function serveStatic(req, res) {
 
 http
   .createServer((req, res) => {
-    if (req.url && req.url.startsWith('/sb/')) return proxy(req, res);
-    return serveStatic(req, res);
+    try {
+      if (req.url && req.url.startsWith('/sb/')) return proxy(req, res);
+      return serveStatic(req, res);
+    } catch (error) {
+      console.error('[server] request failed', error);
+      if (!res.headersSent) return sendText(res, 400, 'bad request');
+      return res.destroy();
+    }
   })
   .listen(PORT, '0.0.0.0', () => {
     console.log('[server] listening on ' + PORT + ', upstream=' + UPSTREAM);

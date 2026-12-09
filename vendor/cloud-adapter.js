@@ -82,6 +82,7 @@
         gte(k, v) { filters.push(['gte', k, v]); return q; },
         lte(k, v) { filters.push(['lte', k, v]); return q; },
         order(k, o) { orders.push([k, o || {}]); return q; },
+        range(from, to) { filters.push(['range', from, to]); return q; },
         limit(n) { limitN = n; return q; },
         then(onOk, onErr) { return run().then(onOk, onErr); },
         catch(onErr) { return run().catch(onErr); }
@@ -105,6 +106,7 @@
           if (f[0] === 'eq') b = b.eq(f[1], f[2]);
           else if (f[0] === 'in') b = b.in(f[1], f[2]);
           else if (f[0] === 'gte') b = b.gte(f[1], f[2]);
+          else if (f[0] === 'range') b = b.range(f[1], f[2]);
           else b = b.lte(f[1], f[2]);
         }
         for (const o of orders) b = b.order(o[0], o[1]);
@@ -115,6 +117,27 @@
       }
 
       return q;
+    }
+
+    /* 完整分页：按服务端实际返回的行数推进，直到空页。
+       不能假定服务端每页上限等于请求的 pageSize；错误直接抛出，调用方不得导出半份结果。 */
+    async function fetchAll(build, opts) {
+      const o = opts || {};
+      const pageSize = Math.max(1, Math.min(Number(o.pageSize) || 500, 1000));
+      const maxPages = Math.max(1, Number(o.maxPages) || 10000);
+      const rows = [];
+      let from = 0;
+      for (let page = 0; page < maxPages; page += 1) {
+        const builder = build(from, from + pageSize - 1);
+        if (!builder || typeof builder.range !== 'function') throw new Error('fetchAll_requires_range');
+        const { data, error } = await builder.range(from, from + pageSize - 1);
+        if (error) throw error;
+        const chunk = data || [];
+        if (!chunk.length) return rows;
+        rows.push(...chunk);
+        from += chunk.length;
+      }
+      throw new Error('pagination_limit_reached');
     }
 
     async function rpc(name, params) {
@@ -210,7 +233,7 @@
       }
     };
 
-    return { database: { from, rpc }, storage, auth, raw: sb };
+    return { database: { from, fetchAll, rpc }, storage, auth, raw: sb };
   }
 
   window.SupabaseAdapter = { createClient };
