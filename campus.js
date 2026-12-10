@@ -167,7 +167,7 @@
   const LOGIN_RE = /^[a-z0-9][a-z0-9._-]{2,19}$/;
   function input(name, label, value, opts) {
     const o = opts || {};
-    return `<div class="field ${o.full ? 'full' : ''}"><label for="${esc(name)}">${esc(label)}</label><input class="input" id="${esc(name)}" name="${esc(name)}" type="${esc(o.type || 'text')}" ${o.autocomplete ? `autocomplete="${esc(o.autocomplete)}"` : ''} value="${esc(value || '')}" ${o.required ? 'required' : ''} ${o.readonly ? 'readonly' : ''} ${o.placeholder ? `placeholder="${esc(o.placeholder)}"` : ''} ${o.min ? `min="${esc(o.min)}"` : ''} ${o.max ? `max="${esc(o.max)}"` : ''}></div>`;
+    return `<div class="field ${o.full ? 'full' : ''}"><label for="${esc(name)}">${esc(label)}</label><input class="input" id="${esc(name)}" name="${esc(name)}" type="${esc(o.type || 'text')}" ${o.act ? `data-act="${esc(o.act)}"` : ''} ${o.autocomplete ? `autocomplete="${esc(o.autocomplete)}"` : ''} value="${esc(value || '')}" ${o.required ? 'required' : ''} ${o.readonly ? 'readonly' : ''} ${o.placeholder ? `placeholder="${esc(o.placeholder)}"` : ''} ${o.min ? `min="${esc(o.min)}"` : ''} ${o.max ? `max="${esc(o.max)}"` : ''}></div>`;
   }
   function passwordInput(name, label, value) {
     const autocomplete = name === 'password' && label === '密码' ? 'current-password' : 'new-password';
@@ -234,13 +234,36 @@
     authFrame('登录', '用账号或邮箱进入校园团队', `<form data-form="login">${input('account', '账号 / 邮箱', state.lastAccount || '', { autocomplete: 'username', required: true, placeholder: '例如 zhangsan' })}${passwordInput('password', '密码')}<div class="error">${esc(state.error)}</div>${primaryButton('登录', 'login', 'btn-block')}<div class="auth-links"><button class="btn-link" type="button" data-act="show-forgot">忘记密码</button><button class="btn-link" type="button" data-act="show-register">注册账号</button></div><p class="help" style="margin-top:20px">学生、老师和校园团队负责人使用管理员发放的邀请码注册。老账号仍可填邮箱登录。</p><div class="legacy-entry"><a class="btn-link" href="legacy.html">进入旧版小事打卡</a></div></form>`);
   }
   function renderRegister() {
-    authFrame('创建账号', '填姓名、自设账号，再填管理员给的邀请码', `<form data-form="register">${input('full_name', '姓名', '', { required: true, max: 80, placeholder: '真实姓名或常用姓名' })}${input('login', '账号', '', { autocomplete: 'username', required: true, placeholder: '3–20 位小写字母或数字，如 zhangsan' })}<p class="help" data-login-hint>账号用于登录，注册后不能修改</p>${passwordInput('password', '密码')}${passwordInput('confirm_password', '再次确认密码')}${input('invite_code', '邀请码', '', { required: true, placeholder: '学生 / 教师 / 团队负责人邀请码' })}<div class="error">${esc(state.error)}</div>${primaryButton('注册并登录', 'register', 'btn-block')}<div class="auth-links"><span></span><button class="btn-link" type="button" data-act="show-login">返回登录</button></div><p class="help">教师邀请码会绑定对应校园团队；学生注册后再搜索团队代号。</p><p class="help auth-register-note">忘记密码不用邮箱：用账号 + 学员邀请码就能重设。</p></form>`);
+    authFrame('创建账号', '填姓名、自设账号，再填管理员给的邀请码', `<form data-form="register">${input('full_name', '姓名', '', { required: true, max: 80, placeholder: '真实姓名或常用姓名' })}${input('login', '账号', '', { autocomplete: 'username', required: true, placeholder: '3–20 位小写字母或数字，如 zhangsan' })}<p class="help" data-login-hint>账号用于登录，注册后不能修改</p>${passwordInput('password', '密码')}${passwordInput('confirm_password', '再次确认密码')}${input('invite_code', '邀请码', '', { required: true, placeholder: '学生 / 教师 / 团队负责人邀请码', act: 'invite-code' })}<div class="field" data-register-team hidden><label for="register_team">选择校园团队</label><select class="select" id="register_team" name="team_id"></select><p class="help" data-register-team-hint></p></div><div class="error">${esc(state.error)}</div>${primaryButton('注册并登录', 'register', 'btn-block')}<div class="auth-links"><span></span><button class="btn-link" type="button" data-act="show-login">返回登录</button></div><p class="help">教师邀请码会绑定对应校园团队；学生注册后再搜索团队代号。</p><p class="help auth-register-note">忘记密码不用邮箱：用账号 + 学员邀请码就能重设。</p></form>`);
   }
   function renderForgot() {
     authFrame('重置密码', '学员用账号 + 学员邀请码改密码', `<form data-form="reset-password">${input('login', '账号', '', { autocomplete: 'username', required: true, placeholder: '例如 zhangsan' })}${input('invite_code', '学员邀请码', '', { required: true, placeholder: '老师发的学生邀请码' })}${passwordInput('new_password', '新密码')}${passwordInput('confirm_password', '再次确认新密码')}<div class="error">${esc(state.error)}</div>${primaryButton('重设密码', 'reset-password', 'btn-block')}<div class="auth-links"><span></span><button class="btn-link" type="button" data-act="show-login">返回登录</button></div><p class="help">只有在用的学生邀请码能改密码；连续输错 5 次锁 15 分钟。教师与管理员请让维护人员在后台重置。</p></form>`);
   }
+  async function lookupInvite(rawCode) {
+    const box = document.querySelector('[data-register-team]');
+    if (!box) return;
+    const sel = box.querySelector('select');
+    const hint = box.querySelector('[data-register-team-hint]');
+    const code = String(rawCode || '').trim().toUpperCase();
+    state.registerInvite = null;
+    if (code.length < 6) { box.hidden = true; return; }
+    let info = null;
+    try { info = await rpc('campus_invite_public_info', { p_code: code }); } catch (_) { info = null; }
+    if (!info || !info.valid || info.invite_type !== 'teacher' || !info.teams || !info.teams.length) {
+      box.hidden = true;
+      return;
+    }
+    state.registerInvite = info;
+    sel.innerHTML = info.teams.map((t) => `<option value="${t.id}">${esc(t.name)} · ${esc(t.team_code)}</option>`).join('');
+    sel.disabled = info.teams.length <= 1;
+    box.hidden = false;
+    if (hint) hint.textContent = info.teams.length > 1
+      ? `这个教师码可用于 ${info.teams.length} 个团队，请选一个加入。`
+      : `这个教师码只对应 ${info.teams[0].name}，注册后直接进入。`;
+  }
+
   function renderUnregistered() {
-    authFrame('完成校园版登记', '账号已创建，但尚未绑定校园角色。请使用管理员发放的邀请码完成登记。', `<form data-form="register-existing">${input('full_name', '姓名', state.pendingFullName || (state.session && state.session.user_metadata && state.session.user_metadata.full_name), { required: true, max: 80 })}${input('invite_code', '邀请码', '', { required: true, placeholder: '输入管理员发放的邀请码' })}<div class="error">${esc(state.error)}</div>${primaryButton('绑定校园身份', 'complete-registration', 'btn-block')}<p class="help auth-register-note">如果之前的邀请码无效，请用这个账号和密码登录后继续；也可以直接在此输入新的有效邀请码。</p><div class="auth-links"><span></span><button class="btn-link" type="button" data-act="logout">退出登录</button></div></form>`);
+    authFrame('完成校园版登记', '账号已创建，但尚未绑定校园角色。请使用管理员发放的邀请码完成登记。', `<form data-form="register-existing">${input('full_name', '姓名', state.pendingFullName || (state.session && state.session.user_metadata && state.session.user_metadata.full_name), { required: true, max: 80 })}${input('invite_code', '邀请码', '', { required: true, placeholder: '输入管理员发放的邀请码', act: 'invite-code' })}<div class="field" data-register-team hidden><label for="register_team">选择校园团队</label><select class="select" id="register_team" name="team_id"></select><p class="help" data-register-team-hint></p></div><div class="error">${esc(state.error)}</div>${primaryButton('绑定校园身份', 'complete-registration', 'btn-block')}<p class="help auth-register-note">如果之前的邀请码无效，请用这个账号和密码登录后继续；也可以直接在此输入新的有效邀请码。</p><div class="auth-links"><span></span><button class="btn-link" type="button" data-act="logout">退出登录</button></div></form>`);
   }
 
   function navItems() {
@@ -733,12 +756,16 @@
     // 教师码可一次勾多个团队：一个团队一个码，避免"只能选一个团队"。
     const teamChecks = activeTeams.map((t) => `<label><input type="checkbox" name="team_ids" value="${t.id}"><span>${esc(t.name)}<span class="subtle"> · ${esc(t.team_code)}</span></span></label>`).join('');
     const rows = invites.map((invite) => {
-      const team = state.teams.find((t) => t.id === invite.team_id);
+      const ids = invite.team_ids && invite.team_ids.length ? invite.team_ids : (invite.team_id ? [invite.team_id] : []);
+      const teamNames = ids.map((id) => (state.teams.find((t) => t.id === id) || {}).name).filter(Boolean);
+      const teamText = invite.invite_type === 'teacher'
+        ? (teamNames.length ? `${teamNames.join('、')}（${teamNames.length} 个）` : '团队已删除')
+        : invite.invite_type === 'student' ? '学生注册后搜索团队' : '创建团队权限';
       const ended = invite.revoked_at || (invite.expires_at && invite.expires_at <= new Date().toISOString()) || invite.used_count >= invite.max_uses;
       const status = invite.revoked_at ? '<span class="pill pill-muted">已撤销</span>' : invite.expires_at && invite.expires_at <= new Date().toISOString() ? '<span class="pill pill-warn">已过期</span>' : invite.used_count >= invite.max_uses ? '<span class="pill pill-muted">名额已用完</span>' : '<span class="pill">有效</span>';
-      return `<tr><td><span class="code">${esc(invite.code)}</span></td><td>${esc(roleText(invite.invite_type))}</td><td>${esc(team ? team.name : invite.invite_type === 'student' ? '学生注册后搜索团队' : '创建团队权限')}</td><td>${invite.used_count} / ${invite.max_uses}</td><td>${status}</td><td>${!ended ? `<button class="btn btn-sm" data-act="copy" data-copy="${esc(invite.code)}">复制</button> <button class="btn btn-sm btn-danger" data-act="revoke-invite" data-id="${invite.id}">撤销</button>` : ''}</td></tr>`;
+      return `<tr><td><span class="code">${esc(invite.code)}</span></td><td>${esc(roleText(invite.invite_type))}</td><td>${esc(teamText)}</td><td>${invite.used_count} / ${invite.max_uses}</td><td>${status}</td><td>${!ended ? `<button class="btn btn-sm" data-act="copy" data-copy="${esc(invite.code)}">复制</button> <button class="btn btn-sm btn-danger" data-act="revoke-invite" data-id="${invite.id}">撤销</button>` : ''}</td></tr>`;
     }).join('');
-    return `${pageHead('系统管理 · 邀请码', '创建可限人数的邀请码，分配学生、教师或团队负责人权限', `<button class="btn" data-act="navigate" data-view="teams">校园团队</button>`)}${statsCards([{ value: activeTeams.length, label: '在用校园团队' }, { value: invites.filter((i) => !i.revoked_at && i.used_count < i.max_uses).length, label: '仍可使用的邀请码' }, { value: invites.reduce((n, i) => n + Math.max(0, i.max_uses - i.used_count), 0), label: '剩余注册名额' }, { value: invites.filter((i) => i.invite_type === 'teacher').length, label: '教师邀请码' }])}<div class="grid-2"><section class="card"><div class="card-head"><h2>创建邀请码</h2></div><form data-form="issue-invite" novalidate><div class="form-grid"><div class="field"><label for="invite_type">权限类型</label><select class="select" id="invite_type" name="type" data-act="invite-type"><option value="student">学生邀请码</option><option value="teacher">教师邀请码</option><option value="team_leader">校园团队负责人邀请码</option></select></div>${input('max_uses', '可注册人数', '10', { type: 'number', required: true, min: 1, max: 10000 })}<div class="field full invite-team-field hidden"><label>绑定校园团队（教师码必选，可多选）</label><div class="student-checks" data-invite-teams>${teamChecks}</div><p class="help">勾几个团队就生成几个教师码，每个团队一个。教师用对应码注册后直接进入该团队。</p><div class="notice notice-warn" data-invite-team-warning ${noTeams ? '' : 'hidden'}>当前没有在用校园团队。教师邀请码必须绑定在用团队；请先新建校园团队。<button class="btn btn-sm" type="button" data-act="navigate" data-view="teams" style="margin-left:6px">新建校园团队</button></div></div>${input('expires_at', '有效期（可选）', '', { type: 'datetime-local' })}</div><div class="notice" style="margin:12px 0">学生邀请码只授予学生身份；教师邀请码必须绑定在用团队；负责人邀请码获得创建一个在用团队的资格。学生码和负责人码不绑定团队。</div><div class="error" data-invite-error>${esc(state.error)}</div>${primaryButton('生成邀请码', 'issue-invite', 'btn-block')}</form>${state.inviteResults && state.inviteResults.length ? `<div class="notice" style="margin-top:10px"><strong>刚生成的邀请码</strong>${state.inviteResults.map((r) => `<div class="member-row"><span>${esc(r.teamName)}</span><span><span class="code">${esc(r.code)}</span> <button class="btn btn-sm" type="button" data-act="copy" data-copy="${esc(r.code)}">复制</button></span></div>`).join('')}</div>` : ''}</section><section class="card"><div class="card-head"><h2>管理规则</h2><span class="pill">系统管理员</span></div><div class="member-row"><span>名额扣减</span><strong>成功完成授权时</strong></div><div class="member-row"><span>邀请码过期</span><strong>默认不过期</strong></div><div class="member-row"><span>邀请码撤销</span><strong>撤销后不能继续注册</strong></div><div class="notice" style="margin-top:12px">系统管理员权限由维护人员在数据库中配置，不允许通过注册表单自行授予。</div></section></div><section class="card"><div class="card-head"><h2>已生成的邀请码</h2><span class="pill">${invites.length} 个</span></div><div class="table-wrap"><table class="table"><thead><tr><th>邀请码</th><th>类型</th><th>绑定团队</th><th>已用 / 上限</th><th>状态</th><th>操作</th></tr></thead><tbody>${rows || '<tr><td colspan="6"><div class="empty">还没有邀请码。</div></td></tr>'}</tbody></table></div></section>`;
+    return `${pageHead('系统管理 · 邀请码', '创建可限人数的邀请码，分配学生、教师或团队负责人权限', `<button class="btn" data-act="navigate" data-view="teams">校园团队</button>`)}${statsCards([{ value: activeTeams.length, label: '在用校园团队' }, { value: invites.filter((i) => !i.revoked_at && i.used_count < i.max_uses).length, label: '仍可使用的邀请码' }, { value: invites.reduce((n, i) => n + Math.max(0, i.max_uses - i.used_count), 0), label: '剩余注册名额' }, { value: invites.filter((i) => i.invite_type === 'teacher').length, label: '教师邀请码' }])}<div class="grid-2"><section class="card"><div class="card-head"><h2>创建邀请码</h2></div><form data-form="issue-invite" novalidate><div class="form-grid"><div class="field"><label for="invite_type">权限类型</label><select class="select" id="invite_type" name="type" data-act="invite-type"><option value="student">学生邀请码</option><option value="teacher">教师邀请码</option><option value="team_leader">校园团队负责人邀请码</option></select></div>${input('max_uses', '可注册人数', '10', { type: 'number', required: true, min: 1, max: 10000 })}<div class="field full invite-team-field hidden"><label>绑定校园团队（教师码必选，可多选）</label><div class="student-checks" data-invite-teams>${teamChecks}</div><p class="help">勾几个团队就绑几个，只生成一个码；教师用这个码注册时自己选一个团队加入。</p><div class="notice notice-warn" data-invite-team-warning ${noTeams ? '' : 'hidden'}>当前没有在用校园团队。教师邀请码必须绑定在用团队；请先新建校园团队。<button class="btn btn-sm" type="button" data-act="navigate" data-view="teams" style="margin-left:6px">新建校园团队</button></div></div>${input('expires_at', '有效期（可选）', '', { type: 'datetime-local' })}</div><div class="notice" style="margin:12px 0">学生邀请码只授予学生身份；教师邀请码必须绑定在用团队；负责人邀请码获得创建一个在用团队的资格。学生码和负责人码不绑定团队。</div><div class="error" data-invite-error>${esc(state.error)}</div>${primaryButton('生成邀请码', 'issue-invite', 'btn-block')}</form>${state.inviteResults && state.inviteResults.length ? `<div class="notice" style="margin-top:10px"><strong>刚生成的邀请码</strong>${state.inviteResults.map((r) => `<div class="member-row"><span>${esc(r.teamName)}</span><span><span class="code">${esc(r.code)}</span> <button class="btn btn-sm" type="button" data-act="copy" data-copy="${esc(r.code)}">复制</button></span></div>`).join('')}</div>` : ''}</section><section class="card"><div class="card-head"><h2>管理规则</h2><span class="pill">系统管理员</span></div><div class="member-row"><span>名额扣减</span><strong>成功完成授权时</strong></div><div class="member-row"><span>邀请码过期</span><strong>默认不过期</strong></div><div class="member-row"><span>邀请码撤销</span><strong>撤销后不能继续注册</strong></div><div class="notice" style="margin-top:12px">系统管理员权限由维护人员在数据库中配置，不允许通过注册表单自行授予。</div></section></div><section class="card"><div class="card-head"><h2>已生成的邀请码</h2><span class="pill">${invites.length} 个</span></div><div class="table-wrap"><table class="table"><thead><tr><th>邀请码</th><th>类型</th><th>绑定团队</th><th>已用 / 上限</th><th>状态</th><th>操作</th></tr></thead><tbody>${rows || '<tr><td colspan="6"><div class="empty">还没有邀请码。</div></td></tr>'}</tbody></table></div></section>`;
   }
 
   function reportStudentFilter(ctx) {
@@ -921,8 +948,13 @@
       } else if (type === 'register' || type === 'register-existing') {
         const name = String(data.get('full_name') || '').trim();
         const code = String(data.get('invite_code') || '').trim().toUpperCase();
+        const chosenTeam = String(data.get('team_id') || '').trim() || null;
         if (!name || name.length > 80) throw new Error('姓名需填写且不能超过 80 个字');
         if (!code) throw new Error('请输入邀请码');
+        if (state.registerInvite && state.registerInvite.invite_type === 'teacher'
+            && state.registerInvite.teams.length > 1 && !chosenTeam) {
+          throw new Error('这个教师码对应多个团队，请先选你要加入的团队');
+        }
         if (type === 'register') {
           const login = normalizeLogin(data.get('login'));
           const password = String(data.get('password') || ''), confirm = String(data.get('confirm_password') || '');
@@ -941,7 +973,7 @@
           }
           if (!user) throw new Error('注册成功，但没有取得登录会话。请返回登录后再用邀请码完成校园登记。');
           try {
-            await rpc('campus_register_with_invite', { p_code: code, p_full_name: name });
+            await rpc('campus_register_with_invite', { p_code: code, p_full_name: name, p_team_id: chosenTeam });
             try { await rpc('campus_set_login_name', { p_login: login }); }
             catch (nameError) { notify('账号名没写进去（' + errText(nameError) + '），请联系管理员补登记', 7000); }
             await resolveIdentity();
@@ -973,7 +1005,7 @@
             return;
           }
         }
-        const reg = await rpc('campus_register_with_invite', { p_code: code, p_full_name: name });
+        const reg = await rpc('campus_register_with_invite', { p_code: code, p_full_name: name, p_team_id: chosenTeam });
         if (state.lastAccount && LOGIN_RE.test(state.lastAccount)) {
           try { await rpc('campus_set_login_name', { p_login: state.lastAccount }); } catch (_) { /* 账号名已被占用时保留邮箱登录 */ }
         }
@@ -1122,17 +1154,17 @@
           notify('邀请码已生成：' + result.code + '（请复制并发给注册者）', 8000);
           return;
         }
-        const results = [];
-        for (const teamId of teamIds) {
-          const team = state.teams.find((t) => t.id === teamId);
-          const res = await rpc('campus_issue_invite', {
-            p_type: 'teacher', p_max_uses: maxUses, p_team_id: teamId, p_expires_at: expires
-          });
-          results.push({ teamName: team ? team.name : '未知团队', code: res.code });
-        }
-        state.inviteResults = results;
+        const result = await rpc('campus_issue_invite', {
+          p_type: 'teacher', p_max_uses: maxUses, p_team_id: null,
+          p_expires_at: expires, p_team_ids: teamIds
+        });
+        const names = teamIds.map((id) => {
+          const t = state.teams.find((x) => x.id === id);
+          return t ? t.name : '未知团队';
+        });
+        state.inviteResults = [{ teamName: names.join('、'), code: result.code }];
         await render();
-        notify(`已生成 ${results.length} 个教师邀请码：` + results.map((r) => r.code).join('、'), 9000);
+        notify(`教师邀请码已生成：${result.code}（绑定 ${names.length} 个团队）`, 9000);
       } else if (type === 'submit-checkin') {
         const files = state.pendingPhotos.slice(0, 3);
         if (!files.length) throw new Error('请选择至少一张打卡图片');
@@ -1233,8 +1265,8 @@
     }
     if (action === 'form-submit') return;
     try {
-      if (action === 'show-login') { state.error = ''; state.view = 'login'; await render(); }
-      else if (action === 'show-register') { state.error = ''; state.view = 'register'; await render(); }
+      if (action === 'show-login') { state.error = ''; state.view = 'login'; state.registerInvite = null; await render(); }
+      else if (action === 'show-register') { state.error = ''; state.registerInvite = null; state.view = 'register'; await render(); }
       else if (action === 'show-forgot') { state.error = ''; state.view = 'forgot'; await render(); }
       else if (action === 'open-password') { state.error = ''; state.view = 'password'; await render(); }
       else if (action === 'accounts-role') {
@@ -1481,6 +1513,8 @@
       state.adminTeamId = target.value;
       state.adminGrantError = '';
       adminClearPendingDom();
+    } else if (target.matches('[data-act="invite-code"]')) {
+      await lookupInvite(target.value);
     } else if (target.matches('[data-act="accounts-team"]')) {
       const idx = Number(target.dataset.idx);
       const row = (state.accountsDraft || [])[idx];

@@ -59,6 +59,7 @@ node tests/campus-admin-run.mjs    # 35 项：真实 campus.js 页面 + 假后�
 | 13 | `13-campus-admin-teams.sql` | 管理员新建团队（负责人可为空）、按完整邮箱精确查账号、授权负责人、身份/成员周期次日生效（**本轮只本地验证，未线上执行**） |
 | 14 | `14-campus-accounts.sql` | 账号登录改造：`login_name`、管理员批量建号（直接写 `auth.users`，初始密码 123456）、学员用学生邀请码改密码、初始密码提示 |
 | 15 | `15-campus-batch-roles.sql` | 批量建号支持教师/负责人：`campus_admin_create_account`（按角色绑团队）+ `campus_admin_team_overview`（全部团队与人数） |
+| 16 | `16-campus-invite-teams.sql` | 教师邀请码一码多团队：`team_ids` 数组、`campus_issue_invite` 收数组、`campus_invite_public_info`、`campus_register_with_invite` 支持选团队 |
 
 首次开通时，部署维护人需把已登录的系统管理员 Auth UID 手动加入受保护的管理员表；不要给前端 service key：
 
@@ -112,3 +113,17 @@ on conflict (auth_uid) do nothing;
 负责人只能建在空团队上，是为了避开「一个团队多负责人 + 次日生效」的既有规则冲突；要给已有负责人的团队加人，仍走「校园团队」页的授权流程。
 
 本地测试：`node sql/verify-campus-batch-roles.mjs`（9 项：总览人数、教师入队、负责人空队与有负责人两个分支、学生不绑团队、权限与角色校验）。
+
+### 16 号脚本（教师邀请码一码多团队）
+
+`16` 在 `14` 之后执行，可重复跑。它把「一个教师码只能绑一个团队」改成「一个码绑多个团队」：
+
+1. `campus_invite_codes` 增加 `team_ids uuid[]`；老码按 `team_id` 回填成单元素数组。
+2. 约束放宽为：教师码 `team_id` 或 `team_ids` 至少有其一；学生码和负责人码不得带团队。
+3. `campus_issue_invite` 增加 `p_team_ids` 参数，一次签发一个码；`team_id` 仍写第一个团队，兼容旧查询。
+4. `campus_invite_public_info(code)` 匿名可调，只返回「这个码是什么类型、能进哪些团队」，注册页据此显示团队下拉。
+5. `campus_register_with_invite` 增加 `p_team_id`：教师注册时选的团队必须在该码的团队列表内，否则报 `team_not_in_invite`。
+
+注意：`campus_issue_invite` 与 `campus_register_with_invite` 都是**先 drop 旧签名再建新签名**，避免默认参数造成的重载歧义。重跑本文件即可，不影响已有邀请码与成员关系。
+
+本地测试：`node sql/verify-campus-invite-teams.mjs`（8 项：一码两团队、学生码拒绝带团队、教师码必须有团队、匿名查团队、选列表内/外团队、老单团队码兼容）。
