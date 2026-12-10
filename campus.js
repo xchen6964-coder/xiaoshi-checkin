@@ -448,7 +448,7 @@
   }
   function accountPrefix(name) {
     try {
-      const arr = window.pinyinPro.pinyin(name, { pattern: 'first', toneType: 'none', type: 'array' });
+      const arr = window.pinyinPro.pinyin(name, { pattern: 'first', toneType: 'none', type: 'array', surname: 'head' });
       return arr.join('').toLowerCase().replace(/[^a-z]/g, '').slice(0, 4);
     } catch (_) { return ''; }
   }
