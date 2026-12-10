@@ -36,6 +36,11 @@ create table auth.users (
   email varchar(255) unique,
   encrypted_password varchar(255),
   email_confirmed_at timestamptz,
+  confirmation_token varchar(255), recovery_token varchar(255),
+  email_change varchar(255), email_change_token_new varchar(255), email_change_token_current varchar(255),
+  phone_change text, phone_change_token varchar(255), reauthentication_token varchar(255),
+  email_change_confirm_status smallint default 0,
+  is_super_admin boolean default false,
   created_at timestamptz default now(), updated_at timestamptz default now(),
   raw_app_meta_data jsonb, raw_user_meta_data jsonb,
   is_sso_user boolean default false, is_anonymous boolean default false
@@ -111,7 +116,14 @@ await check('管理员建号：写 auth.users + identities + profile', async () 
   if (ids.n !== 1) throw new Error('identities 行数 ' + ids.n);
   const p = await one(`select login_name, account_type, must_change_password from campus_profiles where id = $1::uuid`, [created.profile_id]);
   if (p.login_name !== 'lisi' || p.account_type !== 'student' || p.must_change_password !== true) throw new Error(JSON.stringify(p));
-  return 'lisi / bcrypt / identity / profile 全齐';
+  const tok = await one(`select confirmation_token, recovery_token, email_change, email_change_token_new,
+    email_change_token_current, phone_change, phone_change_token, reauthentication_token,
+    email_change_confirm_status, is_super_admin
+    from auth.users where lower(email)='lisi@students.xiaoshi.local'`);
+  const bad = Object.entries(tok).filter(([k, v]) => v === null);
+  if (bad.length) throw new Error('GoTrue 令牌列仍为 NULL: ' + bad.map(([k]) => k).join(','));
+  if (Number(tok.email_change_confirm_status) !== 0 || tok.is_super_admin !== false) throw new Error('布尔/状态列不对');
+  return 'lisi / bcrypt / identity / profile / 令牌列全空串';
 });
 await check('重复账号被拒', async () => {
   await as(ADMIN);

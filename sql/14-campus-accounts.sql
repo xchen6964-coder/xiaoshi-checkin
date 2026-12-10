@@ -28,6 +28,25 @@ alter table public.campus_profiles add column if not exists must_change_password
 create unique index if not exists campus_profiles_login_name_key
   on public.campus_profiles (lower(login_name)) where login_name is not null;
 
+-- GoTrue 读取用户时把这些令牌列当成非空字符串。直接建号若留 NULL，
+-- 登录会报 500 "Database error querying schema"。补空串，只影响本系统的合成账号。
+update auth.users
+   set confirmation_token = coalesce(confirmation_token, ''),
+       recovery_token = coalesce(recovery_token, ''),
+       email_change = coalesce(email_change, ''),
+       email_change_token_new = coalesce(email_change_token_new, ''),
+       email_change_token_current = coalesce(email_change_token_current, ''),
+       phone_change = coalesce(phone_change, ''),
+       phone_change_token = coalesce(phone_change_token, ''),
+       reauthentication_token = coalesce(reauthentication_token, ''),
+       email_change_confirm_status = coalesce(email_change_confirm_status, 0),
+       is_super_admin = coalesce(is_super_admin, false)
+ where email like '%@students.xiaoshi.local'
+   and (confirmation_token is null or recovery_token is null or email_change is null
+        or email_change_token_new is null or email_change_token_current is null
+        or phone_change is null or phone_change_token is null or reauthentication_token is null
+        or email_change_confirm_status is null or is_super_admin is null);
+
 -- 账号格式：3–20 位，小写字母/数字开头，可含 . _ -
 alter table public.campus_profiles drop constraint if exists campus_profiles_login_name_fmt;
 alter table public.campus_profiles add constraint campus_profiles_login_name_fmt
@@ -123,7 +142,11 @@ begin
   -- 只插入当前库里真实存在的列，兼容不同 GoTrue 版本
   select string_agg(format('%I', c), ', ') into v_cols
     from unnest(array['id','instance_id','aud','role','email','encrypted_password',
-                      'email_confirmed_at','created_at','updated_at',
+                      'email_confirmed_at','confirmation_token','recovery_token','email_change',
+                      'email_change_token_new','email_change_token_current',
+                      'phone_change','phone_change_token','reauthentication_token',
+                      'email_change_confirm_status','is_super_admin',
+                      'created_at','updated_at',
                       'raw_app_meta_data','raw_user_meta_data','is_sso_user','is_anonymous']) c
    where exists (select 1 from information_schema.columns
                   where table_schema = 'auth' and table_name = 'users' and column_name = c);
@@ -138,6 +161,16 @@ begin
         when 'email' then quote_literal(v_email)
         when 'encrypted_password' then quote_literal(crypt(v_pw, gen_salt('bf')))
         when 'email_confirmed_at' then 'now()'
+        when 'confirmation_token' then quote_literal('')
+        when 'recovery_token' then quote_literal('')
+        when 'email_change' then quote_literal('')
+        when 'email_change_token_new' then quote_literal('')
+        when 'email_change_token_current' then quote_literal('')
+        when 'phone_change' then quote_literal('')
+        when 'phone_change_token' then quote_literal('')
+        when 'reauthentication_token' then quote_literal('')
+        when 'email_change_confirm_status' then '0'
+        when 'is_super_admin' then 'false'
         when 'created_at' then 'now()'
         when 'updated_at' then 'now()'
         when 'raw_app_meta_data' then quote_literal(jsonb_build_object('provider', 'email', 'providers', jsonb_build_array('email'))::text) || '::jsonb'
@@ -146,7 +179,11 @@ begin
         when 'is_anonymous' then 'false'
       end as v, ordinality
         from unnest(array['id','instance_id','aud','role','email','encrypted_password',
-                          'email_confirmed_at','created_at','updated_at',
+                          'email_confirmed_at','confirmation_token','recovery_token','email_change',
+                          'email_change_token_new','email_change_token_current',
+                          'phone_change','phone_change_token','reauthentication_token',
+                          'email_change_confirm_status','is_super_admin',
+                          'created_at','updated_at',
                           'raw_app_meta_data','raw_user_meta_data','is_sso_user','is_anonymous'])
              with ordinality as t(c, ordinality)
        where exists (select 1 from information_schema.columns
