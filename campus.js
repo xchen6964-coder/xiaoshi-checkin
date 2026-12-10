@@ -434,23 +434,41 @@
 
   // ---------- 批量建号 ----------
   function loadPinyin() {
-    if (window.pinyinPro && window.pinyinPro.pinyin) return Promise.resolve(true);
+    if (window.PINYIN_INITIALS && window.PINYIN_INITIALS.map) return Promise.resolve(true);
     if (!window.__pinyinLoading) {
       window.__pinyinLoading = new Promise((resolve) => {
         const s = document.createElement('script');
-        s.src = 'vendor/pinyin-pro.js?v=1';
-        s.onload = () => resolve(Boolean(window.pinyinPro && window.pinyinPro.pinyin));
+        s.src = 'vendor/pinyin-initials.js?v=1';
+        s.onload = () => resolve(Boolean(window.PINYIN_INITIALS && window.PINYIN_INITIALS.map));
         s.onerror = () => resolve(false);
         document.head.appendChild(s);
       });
     }
     return window.__pinyinLoading;
   }
+  // 常见多音姓氏按姓读，覆盖首字母表的默认读音（曾 céng → z 等）
+  const SURNAME_INITIAL = {
+    曾: 'z', 单: 's', 解: 'x', 仇: 'q', 区: 'o', 查: 'z', 朴: 'p', 乐: 'y', 覃: 'q', 翟: 'z',
+    盖: 'g', 尉: 'y', 缪: 'm', 句: 'g', 员: 'y', 能: 'n', 阚: 'k', 都: 'd', 隗: 'w', 秘: 'b', 繁: 'p'
+  };
+  function initialsOf(name) {
+    const table = window.PINYIN_INITIALS;
+    const text = String(name || '');
+    let out = '';
+    for (let i = 0; i < text.length; i += 1) {
+      const ch = text[i];
+      if (i === 0 && text.length > 1 && SURNAME_INITIAL[ch]) { out += SURNAME_INITIAL[ch]; continue; }
+      const cp = ch.codePointAt(0);
+      if (table && cp >= table.base && cp - table.base < table.map.length) {
+        const letter = table.map[cp - table.base];
+        if (letter !== '?') { out += letter; continue; }
+      }
+      if (/[a-zA-Z0-9]/.test(ch)) out += ch.toLowerCase();
+    }
+    return out.slice(0, 4);
+  }
   function accountPrefix(name) {
-    try {
-      const arr = window.pinyinPro.pinyin(name, { pattern: 'first', toneType: 'none', type: 'array', surname: 'head' });
-      return arr.join('').toLowerCase().replace(/[^a-z]/g, '').slice(0, 4);
-    } catch (_) { return ''; }
+    return initialsOf(name);
   }
   function pad3(n) { return String(n).padStart(3, '0'); }
 
