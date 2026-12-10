@@ -1,0 +1,38 @@
+import fs from 'node:fs';import path from 'node:path';import net from 'node:net';import {spawn} from 'node:child_process';import {pathToFileURL} from 'node:url';
+const d=path.resolve('.workbuddy/tmp/campus-ui-review');fs.mkdirSync(d+'/shots',{recursive:true});
+const browser='C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
+const port=await new Promise(r=>{const s=net.createServer();s.listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(()=>r(p));});});
+const profile=fs.mkdtempSync(d+'/edge-');
+const proc=spawn(browser,['--headless=new','--disable-gpu','--no-first-run','--remote-debugging-port='+port,'--user-data-dir='+profile,'about:blank'],{stdio:'ignore'});
+const pause=ms=>new Promise(r=>setTimeout(r,ms));const checks=[],errors=[];let ws,id=0;const pending=new Map();
+const check=(name,pass,data)=>{checks.push({name,pass,data});console.log((pass?'PASS ':'FAIL ')+name+' '+JSON.stringify(data??''));};
+try{
+ let target;for(let i=0;i<100&&!target;i++){try{target=(await(await fetch('http://127.0.0.1:'+port+'/json/list')).json()).find(x=>x.type==='page');}catch{}if(!target)await pause(100);}
+ ws=new WebSocket(target.webSocketDebuggerUrl);await new Promise(r=>ws.addEventListener('open',r,{once:true}));
+ ws.addEventListener('message',e=>{const m=JSON.parse(e.data);if(m.id&&pending.has(m.id)){const {r,j}=pending.get(m.id);pending.delete(m.id);m.error?j(new Error(m.error.message)):r(m.result);}if(m.method==='Runtime.exceptionThrown')errors.push(m.params.exceptionDetails.exception?.description||m.params.exceptionDetails.text);if(m.method==='Runtime.consoleAPICalled'&&m.params.type==='error')errors.push(m.params.args.map(x=>x.value||x.description||'').join(' '));});
+ const send=(method,params={})=>new Promise((r,j)=>{const n=++id;pending.set(n,{r,j});ws.send(JSON.stringify({id:n,method,params}));});
+ const ev=async expression=>{const x=await send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(x.exceptionDetails)throw new Error(x.exceptionDetails.exception?.description||x.exceptionDetails.text);return x.result?.value;};
+ await send('Runtime.enable');await send('Page.enable');await send('Network.enable');await send('Network.setCacheDisabled',{cacheDisabled:true});await send('Emulation.setDeviceMetricsOverride',{width:1400,height:1000,deviceScaleFactor:1,mobile:false});
+ await send('Page.navigate',{url:pathToFileURL(path.resolve('deliverables/小事打卡校园版-项目空壳.html')).href});await pause(1800);
+ const ready=await ev(`Array.from(document.querySelectorAll('iframe')).map(f=>({title:f.title,ready:!!f.contentWindow.__demoReady,error:Array.from(f.contentDocument.querySelectorAll('.content h2')).some(h=>h.textContent==='读取失败'),width:f.contentDocument.documentElement.clientWidth,scroll:f.contentDocument.documentElement.scrollWidth}))`);
+ fs.writeFileSync(d+'/screen-status.json',JSON.stringify(ready,null,2));check('21 个实际页面加载',ready.length===21&&ready.every(x=>x.ready&&!x.error),ready.filter(x=>!x.ready||x.error));
+ check('手机页面无横向溢出',ready.every(x=>x.scroll<=x.width),ready.filter(x=>x.scroll>x.width));
+ const narrow=await ev(`(async()=>{const result=[];for(const width of [320,360,430])for(const s of window.__PROJECT_SCREENS__){const p=document.getElementById(s.id),f=p.querySelector('iframe');UIKit.setSingle(true,p);p.style.width=(width+2)+'px';p.querySelector('.frame').style.width=(width+2)+'px';await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));const d=f.contentDocument;result.push({title:s.title,width,actual:d.documentElement.clientWidth,scroll:d.documentElement.scrollWidth});}const p=document.getElementById('screen-0');document.querySelectorAll('.phone').forEach(x=>{x.style.width='';x.querySelector('.frame').style.width='';});UIKit.setSingle(true,p);return result;})()`);
+ check('320/360/430 三种手机宽度逐页检查',narrow.every(x=>x.actual>=x.width-16&&x.scroll<=x.actual),narrow.filter(x=>x.scroll>x.actual));
+ const controls=await ev(`(()=>{const w=document.querySelector('iframe').contentWindow,d=w.document;return {input:getComputedStyle(d.querySelector('textarea')).fontSize,height:d.querySelector('.accounts-roles button').getBoundingClientRect().height,overviewOpen:d.querySelector('.accounts-overview').open,summary:!!d.querySelector('.account-menu summary'),createInPreview:!!d.querySelector('.accounts-preview [data-act="accounts-create"]')};})()`);
+ check('手机输入、触控、分区和叠层',controls.input==='16px'&&controls.height>=44&&!controls.overviewOpen&&controls.summary&&controls.createInPreview,controls);
+ const retry=await ev(`(async()=>{const w=document.querySelector('iframe').contentWindow,a=w.__DEMO_APP__;w.__demoFailOverview=true;a.state.accountsTeams=null;await a.render();const shown=!!w.document.querySelector('.section-error [data-act="accounts-retry"]');w.__demoFailOverview=false;w.document.querySelector('[data-act="accounts-retry"]').click();await new Promise(r=>setTimeout(r,100));return {shown,recovered:!!w.document.querySelector('.accounts-overview')&&!w.document.querySelector('.section-error')};})()`);
+ check('总览失败可见且重试恢复',retry.shown&&retry.recovered,retry);
+ const race=await ev(`(async()=>{const w=document.querySelector('iframe').contentWindow,a=w.__DEMO_APP__;let release,n=0;const old=a.setInviteRenderer(()=>++n===1?new Promise(r=>release=r):Promise.resolve('<h1>最新邀请码</h1>'));a.state.view='invites';const first=a.render();a.state.view='accounts';await a.render();a.state.view='invites';await a.render();release('<h1>过期邀请码</h1>');await first;const pass=w.document.body.innerText.includes('最新邀请码')&&!w.document.body.innerText.includes('过期邀请码');a.setInviteRenderer(old);a.state.view='accounts';await a.render();return pass;})()`);
+ check('快速 A→B→A 丢弃旧请求',race);
+ const roleSwitch=await ev(`(async()=>{const w=document.querySelector('iframe').contentWindow,d=w.document;d.querySelector('#account-names').value='张三\\n李思远';d.querySelector('#account-names').dispatchEvent(new w.Event('input',{bubbles:true}));d.querySelector('[data-act="accounts-role"][data-role="teacher"]').click();await new Promise(r=>setTimeout(r,80));return d.querySelector('#account-names').value==='张三\\n李思远';})()`);
+ check('角色切换保留姓名草稿',roleSwitch);
+ await ev(`(()=>{const w=document.querySelector('iframe').contentWindow;w.document.querySelector('.accounts-overview').open=true;w.document.querySelector('[data-act="accounts-preview"]').click();})()`);await pause(150);
+ await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false}).then(x=>fs.writeFileSync(d+'/shots/shell-mobile.png',Buffer.from(x.data,'base64')));
+ await ev(`document.querySelector('[data-act="shell-width"]').click()`);await pause(100);const desktop=await ev(`(()=>{const f=document.querySelector('iframe'),d=f.contentDocument;return {width:d.documentElement.clientWidth,scroll:d.documentElement.scrollWidth};})()`);check('桌面页面无横向溢出',desktop.width>1000&&desktop.scroll<=desktop.width,desktop);
+ await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false}).then(x=>fs.writeFileSync(d+'/shots/shell-desktop.png',Buffer.from(x.data,'base64')));
+ check('无未捕获异常',errors.length===0,errors);
+ fs.writeFileSync(d+'/browser-result.json',JSON.stringify({checks,errors,profile,finishedAt:new Date().toISOString()},null,2));
+ if(checks.some(x=>!x.pass))process.exitCode=1;
+}catch(e){console.log('FAIL browser: '+e.message);fs.writeFileSync(d+'/browser-fatal.json',JSON.stringify({message:e.message,errors,checks},null,2));process.exitCode=1;}
+finally{ws?.close();proc.kill();await pause(400);try{fs.rmSync(profile,{recursive:true,force:true,maxRetries:5,retryDelay:200});}catch{console.log('Profile retained for later cleanup: '+profile);}}
