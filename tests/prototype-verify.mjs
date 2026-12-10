@@ -226,7 +226,7 @@ try {
   const v = result.result.value;
 
   check('本次改动快捷区 5 项', v.hubCount === 5, String(v.hubCount) + ' ' + v.hubLabels.join(' / '));
-  check('原型保留 12 个屏幕', v.screens === 12, String(v.screens));
+  check('原型保留原有 12 屏并新增管理员团队屏', v.screens === 13, String(v.screens));
   check('团队搜索框允许 32 位且样例为 32 位', v.searchTeamMax === '32' && v.searchTeamLen === 32, `max=${v.searchTeamMax} len=${v.searchTeamLen}`);
   check('班级搜索框可定位且允许 32 位', v.searchClassMax === '32' && v.searchClassLen === 32, `max=${v.searchClassMax} len=${v.searchClassLen}`);
 
@@ -262,6 +262,7 @@ try {
       expression: `(() => { const b = document.querySelectorAll('#changeHub [data-jump]')[${i}]; if (!b) return false; b.click(); return true; })()`,
       returnByValue: true
     });
+    await sleep(400);
     let rect = null;
     for (let n = 0; n < 30; n += 1) {
       await sleep(120);
@@ -274,6 +275,75 @@ try {
     }
     check('快捷跳转到达：' + name, Boolean(clicked.result.value) && Boolean(rect) && rect.top < rect.h && rect.bottom > 0, rect ? `top=${Math.round(rect.top)} bottom=${Math.round(rect.bottom)} h=${rect.h}` : 'no target');
   }
+
+  // 原型管理员屏的真实交互：空团队、错误、确认/取消、学生转负责人待生效。
+  await c.send('Runtime.evaluate', {
+    expression: `(() => {
+      const root = document.querySelector('[data-screen="系统管理员校园团队管理"]');
+      root.querySelector('[data-proto-team-name]').value = '原型空团队';
+      root.querySelector('[data-act="proto-create-team"]').click();
+    })()`,
+    returnByValue: true
+  });
+  const protoEmpty = await c.send('Runtime.evaluate', {
+    expression: `(() => { const r = document.querySelector('[data-screen="系统管理员校园团队管理"]'); return { rows: r.querySelector('[data-proto-team-rows]').textContent, pending: r.querySelector('[data-proto-stat="pending"]').textContent }; })()`,
+    returnByValue: true
+  });
+  check('原型可新建空团队并显示待指定负责人', /原型空团队/.test(protoEmpty.result.value.rows) && /待指定负责人/.test(protoEmpty.result.value.rows), protoEmpty.result.value.rows.slice(0, 60));
+
+  await c.send('Runtime.evaluate', {
+    expression: `(() => {
+      const root = document.querySelector('[data-screen="系统管理员校园团队管理"]');
+      root.querySelector('[data-proto-team-name]').value = '原型错误团队';
+      root.querySelector('[data-proto-first-leader]').value = 'nobody@example.cn';
+      root.querySelector('[data-act="proto-create-team"]').click();
+    })()`,
+    returnByValue: true
+  });
+  const protoError = await c.send('Runtime.evaluate', {
+    expression: `(() => { const r = document.querySelector('[data-screen="系统管理员校园团队管理"]'); return { error: r.querySelector('[data-proto-create-error]').textContent, rows: r.querySelector('[data-proto-team-rows]').textContent }; })()`,
+    returnByValue: true
+  });
+  check('原型账号不存在显示错误且不创建团队', protoError.result.value.error.includes('未找到该账号') && !protoError.result.value.rows.includes('原型错误团队'), protoError.result.value.error);
+
+  await c.send('Runtime.evaluate', {
+    expression: `(() => {
+      const root = document.querySelector('[data-screen="系统管理员校园团队管理"]');
+      root.querySelector('[data-proto-team-name]').value = '原型确认团队';
+      root.querySelector('[data-proto-first-leader]').value = 'zhou@example.cn';
+      root.querySelector('[data-act="proto-create-team"]').click();
+    })()`,
+    returnByValue: true
+  });
+  const protoConfirm = await c.send('Runtime.evaluate', {
+    expression: `(() => { const r = document.querySelector('[data-screen="系统管理员校园团队管理"]'); return { hidden: r.querySelector('[data-proto-confirm]').hidden, text: r.querySelector('[data-proto-confirm-summary]').textContent, rows: r.querySelector('[data-proto-team-rows]').textContent }; })()`,
+    returnByValue: true
+  });
+  check('原型确认页展示团队、账号、身份变化、次日生效和重新核对提示', !protoConfirm.result.value.hidden && protoConfirm.result.value.text.includes('原型确认团队') && protoConfirm.result.value.text.includes('周同学') && protoConfirm.result.value.text.includes('次日') && protoConfirm.result.value.text.includes('账号、关系或团队资料变化后需重新核对') && !protoConfirm.result.value.text.includes('确认版本') && !protoConfirm.result.value.rows.includes('原型确认团队'), protoConfirm.result.value.text.slice(0, 80));
+
+  await c.send('Runtime.evaluate', {
+    expression: `document.querySelector('[data-act="proto-cancel-grant"]').click()`,
+    returnByValue: true
+  });
+  const protoCancelled = await c.send('Runtime.evaluate', {
+    expression: `(() => { const r = document.querySelector('[data-screen="系统管理员校园团队管理"]'); return { hidden: r.querySelector('[data-proto-confirm]').hidden, rows: r.querySelector('[data-proto-team-rows]').textContent }; })()`,
+    returnByValue: true
+  });
+  check('原型取消不写入团队', protoCancelled.result.value.hidden && !protoCancelled.result.value.rows.includes('原型确认团队'));
+
+  await c.send('Runtime.evaluate', {
+    expression: `(() => {
+      const root = document.querySelector('[data-screen="系统管理员校园团队管理"]');
+      root.querySelector('[data-act="proto-create-team"]').click();
+      root.querySelector('[data-act="proto-confirm-grant"]').click();
+    })()`,
+    returnByValue: true
+  });
+  const protoSuccess = await c.send('Runtime.evaluate', {
+    expression: `(() => { const r = document.querySelector('[data-screen="系统管理员校园团队管理"]'); return { rows: r.querySelector('[data-proto-team-rows]').textContent, toast: r.querySelector('[data-proto-toast]').textContent }; })()`,
+    returnByValue: true
+  });
+  check('原型确认后写入并显示学生负责人次日生效', protoSuccess.result.value.rows.includes('原型确认团队') && protoSuccess.result.value.rows.includes('次日生效') && protoSuccess.result.value.toast.includes('已授权'), protoSuccess.result.value.rows.slice(0, 80) + ' / ' + protoSuccess.result.value.toast);
 } catch (error) {
   check('原型验证进程', false, String(error.message || error));
 } finally {

@@ -451,8 +451,8 @@ window.addEventListener('unhandledrejection', function (e) { window.__errors.pus
       const empty = await waitFor(() => document.getElementById('campus-app').textContent.includes('当前没有可查看的校园团队'));
       const text = document.getElementById('campus-app').textContent;
       ok('无团队管理员显示空状态', empty);
-      ok('空状态不再引导恢复或创建团队', empty && !/恢复|你可以先创建一个团队|创建校园团队/.test(text), text.replace(/\s+/g, ' ').slice(0, 120));
-      ok('空状态说明负责人邀请码来源', empty && text.includes('负责人邀请码'));
+      ok('空状态提示管理员新建团队或授权负责人', empty && /新建校园团队|授权负责人/.test(text), text.replace(/\s+/g, ' ').slice(0, 120));
+      ok('空状态不再要求负责人邀请码开通', empty && !text.includes('负责人邀请码'));
       ok('空状态引导去团队管理', Boolean($('[data-act="navigate"][data-view="teams"]')));
     }
 

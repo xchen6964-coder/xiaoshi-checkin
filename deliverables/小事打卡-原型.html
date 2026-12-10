@@ -372,7 +372,7 @@ body.editing .btn{opacity:.85}
 
 <!-- ============================ 工具条（11 键，不要删） ============================ -->
 <div class="toolbar no-drag">
-  <span class="brand">空壳 · 原型</span>
+  <span class="brand">小事打卡 · 方案稿</span>
   <button class="tb-btn" id="btnMark">标注</button>
   <button class="tb-btn" id="btnPen">画笔</button>
   <button class="tb-btn" id="btnBox">方框</button>
@@ -392,11 +392,11 @@ body.editing .btn{opacity:.85}
 
 <div class="change-hub no-drag" id="changeHub">
   <b>本次改动</b>
-  <button type="button" data-jump="老师任务管理">任务修改次日生效</button>
-  <button type="button" data-jump="系统管理员团队统计">历史完整性基线</button>
-  <button type="button" data-jump="老师团队总览">报表按基线分段</button>
-  <button type="button" data-jump="系统管理员团队统计">92 天与完整 CSV</button>
-  <button type="button" data-jump="系统管理员团队统计">隐藏团队仅管理员</button>
+  <button type="button" data-jump="系统管理员校园团队管理" data-anchor="admin-create-team">新建校园团队</button>
+  <button type="button" data-jump="系统管理员校园团队管理" data-anchor="admin-authorize-leader">授权团队负责人</button>
+  <button type="button" data-jump="系统管理员校园团队管理" data-anchor="admin-team-list">查看团队与负责人</button>
+  <button type="button" data-jump="系统管理员邀请码">邀请码管理</button>
+  <button type="button" data-jump="系统管理员团队统计">团队打卡统计</button>
 </div>
 
 <!-- ============================ 屏内容（只改这一段） ============================ -->
@@ -625,7 +625,7 @@ body.editing .btn{opacity:.85}
 
 <div class="desk" data-screen="系统管理员邀请码" data-group="admin">
   <div class="screenbar"><div class="screenname">系统管理 · 邀请码</div><div class="mrow"><span class="pill">系统管理员</span><span class="formhint">权限码发放中心</span></div></div>
-  <div class="screenbody"><aside class="pnav"><div class="brandmark">小事打卡</div><div class="navitem on">邀请码管理</div><div class="navitem" data-goto="系统管理员团队统计">团队统计</div><div class="navitem">操作记录</div></aside>
+  <div class="screenbody"><aside class="pnav"><div class="brandmark">小事打卡</div><div class="navitem on">邀请码管理</div><div class="navitem" data-goto="系统管理员校园团队管理" data-act="proto-invites-to-teams">校园团队</div><div class="navitem" data-goto="系统管理员团队统计">打卡统计</div></aside>
     <main class="pmain"><div class="pheader"><div><h2>创建邀请码</h2><p>按权限类型配置发放范围和可注册人数；新角色可从角色配置扩展。</p></div><button class="pbtn primary" data-act="create-invite">生成邀请码</button></div>
       <div class="pcard"><div class="pform"><div class="pfield"><label>权限类型</label><span class="pselect">学生 / 教师 / 团队负责人⌄</span></div><div class="pfield"><label>可注册人数</label><input class="pinput" type="number" value="30" min="1"></div>
         <div class="pfield"><label>绑定校园团队（教师码必选）</label><span class="pselect">选择团队 HT-2048⌄</span></div><div class="pfield"><label>有效期（可选）</label><input class="pinput" value="不设置，到管理员撤销为止"></div>
@@ -640,9 +640,72 @@ body.editing .btn{opacity:.85}
     </main></div>
 </div>
 
+<style>
+.desk .pstats.admin-three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.desk .admin-forms{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.desk .admin-form-card{display:flex;flex-direction:column;gap:9px;min-height:250px}
+.desk .admin-form-card .pfield{gap:6px}
+.desk .admin-form-card .pselect,.desk .admin-form-card .pinput{width:100%;box-sizing:border-box;min-height:38px}
+.desk .admin-form-card .pbtn{align-self:flex-start;margin-top:auto}
+.desk .admin-team-empty{padding:24px 14px;text-align:center;border:1px dashed var(--line);border-radius:10px;color:var(--ink3);background:var(--soft)}
+.desk .admin-team-empty b{display:block;color:var(--ink2);font-size:12px;margin-bottom:5px}
+.desk .admin-help{margin:0;line-height:1.55}
+.desk .admin-action{display:flex;gap:5px;flex-wrap:wrap}
+.desk .admin-toast{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);background:var(--ink);color:var(--card);padding:8px 13px;border-radius:8px;font-size:11px;display:none;z-index:12;max-width:80%}
+.desk .admin-toast.on{display:block}
+.desk .admin-error{color:var(--danger);font-size:11px;margin:0;min-height:16px}
+.desk .admin-mini{font-size:10px;color:var(--ink3);display:block;margin-top:3px}
+.desk.admin-mobile-preview{width:390px;min-width:390px;flex-basis:390px;position:relative}
+.desk.admin-mobile-preview .screenbar{padding:0 14px;height:54px}.desk.admin-mobile-preview .screenname{font-size:14px}
+.desk.admin-mobile-preview .screenbody{display:block;padding:14px 14px 68px}.desk.admin-mobile-preview .pnav{display:none}
+.desk.admin-mobile-preview .pheader{align-items:flex-start}.desk.admin-mobile-preview .pheader h2{font-size:18px}.desk.admin-mobile-preview .pheader p{font-size:11px;line-height:1.5}
+.desk.admin-mobile-preview .admin-forms{grid-template-columns:1fr}.desk.admin-mobile-preview .admin-form-card{min-height:0}
+.desk.admin-mobile-preview .pfield label{font-size:12px}.desk.admin-mobile-preview .pinput,.desk.admin-mobile-preview .pselect{font-size:13px;min-height:42px}
+.desk.admin-mobile-preview .admin-form-card .pbtn{width:100%;min-height:42px;font-size:13px;margin-top:3px}
+.desk.admin-mobile-preview .admin-mini,.desk.admin-mobile-preview .formhint,.desk.admin-mobile-preview .pnotice{font-size:11px}
+.desk.admin-mobile-preview .pstat{padding:9px}.desk.admin-mobile-preview .pstat b{font-size:20px}.desk.admin-mobile-preview .pstat span{font-size:10px}
+.admin-mobile-nav{display:none}.desk.admin-mobile-preview .admin-mobile-nav{display:flex;position:absolute;bottom:0;left:0;right:0;justify-content:space-around;background:var(--card);border-top:1px solid var(--line);padding:13px 6px;font-size:12px}.admin-mobile-nav span:first-child{color:var(--brand);font-weight:700}
+</style>
+<div class="desk" data-screen="系统管理员校园团队管理" data-group="admin">
+  <div class="screenbar"><div class="screenname">系统管理 · 校园团队</div><div class="mrow"><span class="pill">系统管理员</span><span class="formhint">方案演示</span></div></div>
+  <div class="screenbody"><aside class="pnav"><div class="brandmark">小事打卡</div><div class="navitem on">校园团队</div><div class="navitem" data-goto="系统管理员邀请码" data-act="proto-nav-invites">邀请码管理</div><div class="navitem" data-goto="系统管理员团队统计" data-act="proto-nav-reports">打卡统计</div></aside>
+    <main class="pmain">
+      <div class="pheader"><div><h2>校园团队管理</h2><p>新建团队，并把管理权限授予指定账号。</p></div><button class="pbtn" type="button" data-act="proto-mobile-preview">手机预览</button></div>
+      <div class="pstats admin-three"><div class="pstat"><b data-proto-stat="teams">0</b><span>在用团队</span></div><div class="pstat"><b data-proto-stat="pending">0</b><span>待指定负责人</span></div><div class="pstat"><b data-proto-stat="leaders">0</b><span>负责人账号</span></div></div>
+      <div class="admin-forms">
+        <section class="pcard admin-form-card" id="admin-create-team">
+          <div class="mrow"><h3 style="margin:0">新建校园团队</h3><span class="pill">管理员创建</span></div>
+          <div class="pfield"><label for="proto-team-name">校园团队名称</label><input class="pinput" id="proto-team-name" data-act="proto-team-name-input" data-proto-team-name placeholder="例如：海棠校园团队" maxlength="80"></div>
+          <div class="pfield"><label for="proto-first-leader">负责人邮箱（可选）</label><input class="pinput" type="email" id="proto-first-leader" data-act="proto-first-leader-input" data-proto-first-leader placeholder="已注册邮箱，也可以暂不填写"><span class="admin-mini">填写后先核对账号，再确认授权。</span></div>
+          <p class="admin-error" data-proto-create-error role="alert"></p>
+          <button class="pbtn primary" type="button" data-act="proto-create-team">创建校园团队</button>
+        </section>
+        <section class="pcard admin-form-card" id="admin-authorize-leader">
+          <div class="mrow"><h3 style="margin:0">授权团队负责人</h3><span class="pill">所选团队</span></div>
+          <div class="pfield"><label for="proto-leader-team">校园团队</label><select class="pselect" id="proto-leader-team" data-act="proto-leader-team-select" data-proto-leader-team disabled><option value="">请先新建校园团队</option></select></div>
+          <div class="pfield"><label for="proto-leader-account">已注册账号邮箱</label><input class="pinput" type="email" id="proto-leader-account" data-act="proto-leader-account-input" data-proto-leader-account placeholder="输入完整邮箱"><span class="admin-mini">演示账号：lin@example.cn、wang@example.cn</span></div>
+          <p class="admin-error" data-proto-grant-error role="alert"></p>
+          <button class="pbtn primary" type="button" data-act="proto-grant-leader" disabled>核对账号并授权</button>
+        </section>
+      </div>
+      <div class="pcard" data-proto-confirm hidden style="margin-top:10px;border-color:var(--brand)">
+        <h3>确认负责人授权</h3><div data-proto-confirm-summary></div><p class="pnotice" style="margin:10px 0">该账号将成为所选校园团队的负责人，可管理任务、成员和统计。已有团队的角色变更从上海时间次日 00:00 生效，过去的打卡与统计保留原有身份；尚未绑定校园身份的账号，随新团队创建即可管理。</p><div class="admin-action"><button class="pbtn primary" type="button" data-act="proto-confirm-grant">确认授权</button><button class="pbtn" type="button" data-act="proto-cancel-grant">取消</button></div>
+      </div>
+      <section class="pcard" id="admin-team-list" style="margin-top:10px">
+        <div class="mrow" style="margin-bottom:9px"><h3 style="margin:0">校园团队与负责人</h3><span class="formhint" data-proto-team-count>0 个团队</span></div>
+        <div class="admin-team-empty" data-proto-team-empty><b>还没有校园团队</b>可先新建团队，之后再授权负责人。</div>
+        <div data-proto-team-rows></div>
+      </section>
+      <p class="formhint admin-help" style="margin-top:10px">负责人账号须已注册。一名负责人最多负责一个在用团队；同一团队可有多名负责人。此处均为假数据。</p>
+    </main>
+  </div>
+  <div class="admin-mobile-nav"><span>校园团队</span><span data-goto="系统管理员邀请码" data-act="proto-mobile-invites">邀请码管理</span><span data-goto="系统管理员团队统计" data-act="proto-mobile-reports">打卡统计</span></div>
+  <div class="admin-toast" data-proto-toast role="status" aria-live="polite"></div>
+</div>
+
 <div class="desk" data-screen="系统管理员团队统计" data-group="admin">
   <div class="screenbar"><div class="screenname">管理员 · 团队统计</div><div class="mrow"><span class="pill">系统管理员 · 未登记校园资料</span><select class="pselect" data-team-switch aria-label="切换团队"><option selected data-name="海棠校园团队" data-code="A1B2C3D4E5F60718293A4B5C6D7E8F90" data-students="2" data-done="1 / 2" data-rate="50.0%" data-missing="1" data-total="2" data-finished="1" data-left="1">海棠校园团队</option><option data-name="海棠二队" data-code="B2C3D4E5F60718293A4B5C6D7E8F90A1" data-students="1" data-done="0 / 1" data-rate="0.0%" data-missing="1" data-total="1" data-finished="0" data-left="1">海棠二队</option></select></div></div>
-  <div class="screenbody"><aside class="pnav"><div class="brandmark">小事打卡</div><div class="navitem" data-goto="系统管理员邀请码">邀请码管理</div><div class="navitem on">团队统计</div><div class="navitem">账号与团队</div></aside>
+  <div class="screenbody"><aside class="pnav"><div class="brandmark">小事打卡</div><div class="navitem" data-goto="系统管理员邀请码">邀请码管理</div><div class="navitem on">打卡统计</div><div class="navitem" data-goto="系统管理员校园团队管理" data-act="proto-reports-to-teams">校园团队</div></aside>
     <main class="pmain"><div class="pheader"><div><h2 data-team-name>海棠校园团队</h2><p>团队代号 <span data-team-code>A1B2C3D4E5F60718293A4B5C6D7E8F90</span> · 管理员可查看隐藏团队历史</p></div><div class="mrow"><button class="pbtn" data-act="export-team">导出当前统计</button><button class="pbtn primary" data-act="retry-fetch">重试读取</button></div></div>
       <div class="pfilter"><select class="pselect" data-team-switch aria-label="筛选团队"><option selected data-name="海棠校园团队" data-code="A1B2C3D4E5F60718293A4B5C6D7E8F90" data-students="2" data-done="1 / 2" data-rate="50.0%" data-missing="1" data-total="2" data-finished="1" data-left="1">海棠校园团队</option><option data-name="海棠二队" data-code="B2C3D4E5F60718293A4B5C6D7E8F90A1" data-students="1" data-done="0 / 1" data-rate="0.0%" data-missing="1" data-total="1" data-finished="0" data-left="1">海棠二队</option></select><span class="pselect">日期：今天⌄</span><span class="pselect">班级：全部⌄</span><span class="pill" data-student-pill>指定学生：学生甲</span><button class="pbtn small" data-act="clear-student">查看全团队</button></div>
       <div class="pnotice" style="margin-bottom:10px">精确统计自基线日 2026-12-09 起；基线前只保留打卡事实，班级归属未知。成员和班级关系按当天 00:00 计算，换组次日生效。未打卡名单、完成率只按完整区间计算，导出 CSV 带完整性列。</div>
@@ -657,6 +720,82 @@ body.editing .btn{opacity:.85}
 </div>
 
 <script>
+(function(){
+  'use strict';
+  var root=document.querySelector('[data-screen="系统管理员校园团队管理"]');
+  if(!root)return;
+  var demo={teams:[],nextId:1,pending:null};
+  var accounts={'lin@example.cn':{name:'林老师',role:'已注册，未绑定校园身份'},'wang@example.cn':{name:'王老师',role:'已注册，未绑定校园身份'},'zhou@example.cn':{name:'周同学',role:'学生'}};
+  var escapeText=function(value){return String(value==null?'':value).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});};
+  var q=function(selector){return root.querySelector(selector);};
+  var snapshot=function(){return JSON.parse(JSON.stringify({teams:demo.teams,nextId:demo.nextId}));};
+  function record(label,before){
+    if(!window.UIKit)return;
+    var after=snapshot();
+    var restore=function(saved){demo.teams=JSON.parse(JSON.stringify(saved.teams));demo.nextId=saved.nextId;demo.pending=null;q('[data-proto-confirm]').hidden=true;render();};
+    UIKit.pushUndo(label,function(){restore(before);},function(){restore(after);});
+  }
+  var notify=function(message){var t=q('[data-proto-toast]');t.textContent=message;t.classList.add('on');clearTimeout(notify.timer);notify.timer=setTimeout(function(){t.classList.remove('on');},2600);};
+  function render(){
+    var before=q('[data-proto-leader-team]').value;
+    q('[data-proto-team-empty]').hidden=demo.teams.length>0;
+    q('[data-proto-team-rows]').innerHTML=demo.teams.map(function(t){
+      var people=t.leaders.map(function(l){return '<div><b>'+escapeText(l.name)+'</b> · '+escapeText(l.email)+' <span class="pill'+(l.pending?' warn':'')+'">'+(l.pending?'次日生效':'负责人')+'</span></div>';}).join('');
+      return '<article class="pcard" style="margin-top:8px;padding:11px"><div class="mrow"><strong>'+escapeText(t.name)+'</strong><span class="pill'+(t.leaders.length?'':' warn')+'">'+(t.leaders.length?'在用':'待指定负责人')+'</span></div><div class="admin-mini">团队代号 '+escapeText(t.code)+'</div><div style="margin:10px 0;font-size:11px;line-height:1.8">'+(people||'尚未授权负责人')+'</div><button class="pbtn small" type="button" data-act="proto-open-grant" data-team="'+t.id+'">授权负责人</button></article>';
+    }).join('');
+    q('[data-proto-leader-team]').innerHTML='<option value="">'+(demo.teams.length?'选择校园团队':'请先新建校园团队')+'</option>'+demo.teams.map(function(t){return '<option value="'+t.id+'">'+escapeText(t.name)+'</option>';}).join('');
+    if(demo.teams.some(function(t){return t.id===before;}))q('[data-proto-leader-team]').value=before;
+    q('[data-proto-leader-team]').disabled=!demo.teams.length;
+    q('[data-act="proto-grant-leader"]').disabled=!demo.teams.length;
+    q('[data-proto-stat="teams"]').textContent=demo.teams.length;
+    q('[data-proto-stat="pending"]').textContent=demo.teams.filter(function(t){return !t.leaders.length;}).length;
+    q('[data-proto-stat="leaders"]').textContent=new Set(demo.teams.flatMap(function(t){return t.leaders.map(function(l){return l.email;});})).size;
+    q('[data-proto-team-count]').textContent=demo.teams.length+' 个团队';
+  }
+  function account(email,error){
+    email=String(email||'').trim().toLowerCase();
+    if(!email||!accounts[email]){error.textContent='未找到该账号，请先注册邮箱账号。';return null;}
+    if(demo.teams.some(function(t){return t.leaders.some(function(l){return l.email===email;});})){error.textContent='该账号已是团队负责人，每个账号同时只负责一个在用团队。';return null;}
+    return {email:email,name:accounts[email].name,role:accounts[email].role};
+  }
+  function confirm(pending){
+    demo.pending=pending;
+    var version=('fp-'+[pending.teamName,pending.account.email,pending.account.role].join('|')).slice(0,18);
+    var summary=q('[data-proto-confirm-summary]');summary.innerHTML='<p style="font-size:12px;margin:6px 0">校园团队：<strong>'+escapeText(pending.teamName)+'</strong></p><p style="font-size:12px;margin:6px 0">负责人账号：<strong>'+escapeText(pending.account.name)+'</strong> · '+escapeText(pending.account.email)+'</p><p class="admin-mini">当前身份：'+escapeText(pending.account.role)+' · 授权范围：此校园团队</p>'+((pending.account.role==='学生'||pending.account.role==='老师')?'<p class="pnotice">账号将从原身份转为团队负责人。现有团队、班级关系从次日关闭，历史记录保留。</p>':'')+'<p class="admin-mini">账号、关系或团队资料变化后需重新核对</p>';
+    q('[data-proto-confirm]').hidden=false;
+    q('[data-proto-confirm]').scrollIntoView({behavior:'smooth',block:'center'});
+  }
+  document.addEventListener('click',function(event){
+    var b=event.target.closest('[data-act]');if(!b||!root.contains(b))return;
+    var act=b.dataset.act;if(b.matches('input,select'))return;
+    if(document.body.classList.contains('ue-edit-on')||document.body.classList.contains('ue-drag-on'))return;
+    if(act==='proto-mobile-preview'){root.classList.toggle('admin-mobile-preview');b.textContent=root.classList.contains('admin-mobile-preview')?'桌面预览':'手机预览';return;}
+    if(act==='proto-create-team'){
+      var error=q('[data-proto-create-error]');error.textContent='';var name=q('[data-proto-team-name]').value.trim();var email=q('[data-proto-first-leader]').value.trim();
+      if(!name||name.length>80){error.textContent='请输入 1–80 个字的团队名称。';return;}
+      if(email){var a=account(email,error);if(a)confirm({type:'create',teamName:name,account:a});return;}
+      var before=snapshot();demo.teams.push({id:'team-'+demo.nextId,name:name,code:'A1B2C3D4E5F60718293A4B5C6D7E8F'+String(demo.nextId++).padStart(2,'0'),leaders:[]});
+      render();record('新建校园团队',before);q('[data-proto-team-name]').value='';notify('校园团队已创建，可继续授权负责人。');return;
+    }
+    if(act==='proto-open-grant'){q('[data-proto-leader-team]').value=b.dataset.team;q('[data-proto-leader-account]').focus();q('#admin-authorize-leader').scrollIntoView({behavior:'smooth',block:'center'});return;}
+    if(act==='proto-grant-leader'){
+      var grantError=q('[data-proto-grant-error]');grantError.textContent='';var team=demo.teams.find(function(t){return t.id===q('[data-proto-leader-team]').value;});
+      if(!team){grantError.textContent='请选择校园团队。';return;}
+      var target=account(q('[data-proto-leader-account]').value,grantError);
+      if(target)confirm({type:'grant',teamId:team.id,teamName:team.name,account:target});return;
+    }
+    if(act==='proto-cancel-grant'){demo.pending=null;q('[data-proto-confirm]').hidden=true;return;}
+    if(act==='proto-confirm-grant'&&demo.pending){
+      var p=demo.pending;var previous=snapshot();
+      if(p.type==='create'){
+        demo.teams.push({id:'team-'+demo.nextId,name:p.teamName,code:'A1B2C3D4E5F60718293A4B5C6D7E8F'+String(demo.nextId++).padStart(2,'0'),leaders:[{name:p.account.name,email:p.account.email,pending:p.account.role==='学生'||p.account.role==='老师'}]});
+        q('[data-proto-team-name]').value='';q('[data-proto-first-leader]').value='';
+      }else{var current=demo.teams.find(function(t){return t.id===p.teamId;});if(current)current.leaders.push({name:p.account.name,email:p.account.email,pending:true});q('[data-proto-leader-account]').value='';}
+      demo.pending=null;q('[data-proto-confirm]').hidden=true;render();record(p.type==='create'?'新建团队并授权':'授权校园团队负责人',previous);notify(p.type==='create'?'校园团队已创建，负责人已授权。':'授权已保存，将于上海时间次日 00:00 生效。');
+    }
+  });
+  window.__campusAdminDemo=demo;
+})();
 window.__PROJECT_KIT__=[];
 (function(){
   document.addEventListener('click',function(e){
@@ -704,13 +843,14 @@ window.__PROJECT_KIT__=[];
   if(hub){
     var jump=function(name){
       var el=document.querySelector('[data-screen="'+name+'"]');if(!el)return;
-      el.scrollIntoView({behavior:'smooth',block:'center'});
+      el.scrollIntoView({behavior:'auto',block:'center'});
       el.classList.add('ue-flash');setTimeout(function(){el.classList.remove('ue-flash');},1800);
     };
     hub.addEventListener('click',function(e){
       var b=e.target.closest('[data-jump]');if(!b)return;e.preventDefault();
       hub.querySelectorAll('[data-jump]').forEach(function(x){x.classList.toggle('on',x===b);});
       jump(b.dataset.jump);
+      if(b.dataset.anchor){var target=document.getElementById(b.dataset.anchor);if(target)setTimeout(function(){target.scrollIntoView({behavior:'auto',block:'center'});},250);}
     });
     var first=hub.querySelector('[data-jump]');
     if(first&&!location.search.includes('all=1')){first.classList.add('on');setTimeout(function(){jump(first.dataset.jump);},450);}
@@ -4007,7 +4147,7 @@ window.__PROJECT_KIT__=[];
 })();
 </script>
 <!-- @screens-manifest:begin -->
-<script id="ue-screens">window.__SCREENS__ = [{"title":"账号登录","group":"auth"},{"title":"账号注册","group":"auth"},{"title":"找回密码","group":"auth"},{"title":"学生团队打卡","group":"student"},{"title":"学生团队搜索","group":"student"},{"title":"学生提交图片","group":"student"},{"title":"老师团队总览","group":"teacher"},{"title":"老师班级统计","group":"teacher"},{"title":"老师任务管理","group":"teacher"},{"title":"负责人团队看板","group":"leader"},{"title":"系统管理员邀请码","group":"admin"},{"title":"系统管理员团队统计","group":"admin"}];</script>
+<script id="ue-screens">window.__SCREENS__ = [{"title":"账号登录","group":"auth"},{"title":"账号注册","group":"auth"},{"title":"找回密码","group":"auth"},{"title":"学生团队打卡","group":"student"},{"title":"学生团队搜索","group":"student"},{"title":"学生提交图片","group":"student"},{"title":"老师团队总览","group":"teacher"},{"title":"老师班级统计","group":"teacher"},{"title":"老师任务管理","group":"teacher"},{"title":"负责人团队看板","group":"leader"},{"title":"系统管理员邀请码","group":"admin"},{"title":"系统管理员校园团队管理","group":"admin"},{"title":"系统管理员团队统计","group":"admin"}];</script>
 <!-- @screens-manifest:end -->
 </body>
 </html>

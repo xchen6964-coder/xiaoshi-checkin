@@ -60,10 +60,19 @@ async function rpc(sql, params = []) {
 await db.exec(`create role anon; create role authenticated;
 create schema storage;
 create table storage.objects (bucket_id text not null, name text not null, metadata jsonb not null default '{}'::jsonb);`);
+// 默认保留旧 12 回归；加 --with-13 再装载 13，验证 SQL-13 不破坏历史流程。
+const WITH_13 = process.argv.includes('--with-13');
 await db.exec(read('./08-campus-schema.sql'));
 await db.exec(read('./09-campus-security.sql'));
 await db.exec(read('./12-campus-history.sql'));
-pass('08/09/12 脚本可执行');
+if (WITH_13) await db.exec(read('./13-campus-admin-teams.sql'));
+pass(WITH_13 ? '08/09/12/13 脚本可执行' : '08/09/12 脚本可执行');
+
+// 历史用例原本把 2026-12-09 写死为“今天”；日期推进后会把旧行为误报为失败。
+// 这里按数据库的上海当天/次日/未来日取日期，历史夹具仍保持固定。
+const TODAY = (await db.query(`select public.campus_shanghai_today()::text d`)).rows[0].d;
+const TOMORROW = (await db.query(`select public.campus_period_effective_date()::text d`)).rows[0].d;
+const FUTURE = (await db.query(`select ($1::date + 1)::text d`, [TODAY])).rows[0].d;
 
 const BASELINE = '2026-12-01';
 const TEAM = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1';
@@ -282,7 +291,7 @@ await check('保存任务拒绝 SQL NULL/JSON null/object/空数组且原记录�
   for (const bad of [null, 'null', '{}', '[]']) {
     let raised = '';
     try {
-      await rpc(`select public.campus_save_task_plan($1,$2,'不可保存','team',null,'2026-12-09',array[]::uuid[],$3::jsonb) value`, [PLAN, TEAM, bad]);
+      await rpc(`select public.campus_save_task_plan($1,$2,'不可保存','team',null,'${TODAY}',array[]::uuid[],$3::jsonb) value`, [PLAN, TEAM, bad]);
     } catch (error) { raised = String(error.message || error); }
     if (!raised.includes('task_items_required')) throw new Error('未拒绝 ' + JSON.stringify(bad) + ': ' + raised);
   }
@@ -297,54 +306,54 @@ await setIdentity('auth-teacher');
 // 任务保存：今天仍旧、次日新；同日多次编辑合并。
 await setIdentity('auth-teacher');
 const created = await rpc(`select public.campus_save_task_plan(null,$1,'今日任务','team',null,$2,array[]::uuid[],$3::jsonb) value`, [
-  TEAM, '2026-12-09', JSON.stringify([{ title: '原项目', deadline_time: '18:00', weekdays: [1, 2, 3, 4, 5, 6, 7] }])
+  TEAM, TODAY, JSON.stringify([{ title: '原项目', deadline_time: '18:00', weekdays: [1, 2, 3, 4, 5, 6, 7] }])
 ]);
 await check('新建任务从开始日期生效', async () => {
   await asOwner();
   const v = await one(`select title,effective_on from public.campus_task_plan_versions where task_plan_id=$1 order by effective_on`, [created.task_plan_id]);
-  if (v.title !== '今日任务' || v.effective_on.toISOString().slice(0, 10) !== '2026-12-09') throw new Error(JSON.stringify(v));
-  return '2026-12-09 今日任务';
+  if (v.title !== '今日任务' || v.effective_on.toISOString().slice(0, 10) !== TODAY) throw new Error(JSON.stringify(v));
+  return `${TODAY} 今日任务`;
 });
 await setIdentity('auth-teacher');
 const edited1 = await rpc(`select public.campus_save_task_plan($1,$2,'今日任务B','team',null,$3,array[]::uuid[],$4::jsonb) value`, [
-  created.task_plan_id, TEAM, '2026-12-09',
+  created.task_plan_id, TEAM, TODAY,
   JSON.stringify([{ id: created.task_item_ids[0], title: '改后项目B', deadline_time: '19:00', weekdays: [1, 2, 3, 4, 5, 6, 7] }])
 ]);
 await check('已开始任务编辑：今天仍旧、次日新', async () => {
   await asOwner();
-  const today = await one(`select title from public.campus_task_version_on($1,'2026-12-09')`, [created.task_plan_id]);
-  const tomorrow = await one(`select title from public.campus_task_version_on($1,'2026-12-10')`, [created.task_plan_id]);
+  const today = await one(`select title from public.campus_task_version_on($1,'${TODAY}')`, [created.task_plan_id]);
+  const tomorrow = await one(`select title from public.campus_task_version_on($1,'${TOMORROW}')`, [created.task_plan_id]);
   if (today.title !== '今日任务' || tomorrow.title !== '今日任务B') throw new Error(`today=${today.title} tomorrow=${tomorrow.title}`);
-  if (edited1.effective_on !== '2026-12-10' || edited1.pending !== true) throw new Error(JSON.stringify(edited1));
+  if (edited1.effective_on !== TOMORROW || edited1.pending !== true) throw new Error(JSON.stringify(edited1));
   return '今天今日任务 / 明天今日任务B';
 });
 await setIdentity('auth-teacher');
 const edited2 = await rpc(`select public.campus_save_task_plan($1,$2,'今日任务C','team',null,$3,array[]::uuid[],$4::jsonb) value`, [
-  created.task_plan_id, TEAM, '2026-12-09',
+  created.task_plan_id, TEAM, TODAY,
   JSON.stringify([{ id: created.task_item_ids[0], title: '改后项目C', deadline_time: '20:00', weekdays: [1, 2, 3, 4, 5, 6, 7] }])
 ]);
 await check('同日多次编辑只合并一份次日版本', async () => {
   await asOwner();
-  const n = await scalar(`select count(*)::int n from public.campus_task_plan_versions where task_plan_id=$1 and effective_on='2026-12-10'`, [created.task_plan_id]);
-  const v = await one(`select title,items from public.campus_task_plan_versions where task_plan_id=$1 and effective_on='2026-12-10'`, [created.task_plan_id]);
+  const n = await scalar(`select count(*)::int n from public.campus_task_plan_versions where task_plan_id=$1 and effective_on='${TOMORROW}'`, [created.task_plan_id]);
+  const v = await one(`select title,items from public.campus_task_plan_versions where task_plan_id=$1 and effective_on='${TOMORROW}'`, [created.task_plan_id]);
   if (n !== 1 || v.title !== '今日任务C' || v.items[0].title !== '改后项目C') throw new Error(`n=${n} title=${v.title}`);
   return '1 行 / 今日任务C';
 });
 await setIdentity('auth-teacher');
 await check('任务板今天仍旧，次日版本由版本助手切换', async () => {
-  const todayRows = (await db.query(`select * from public.campus_task_board($1,'2026-12-09')`, [TEAM])).rows
+  const todayRows = (await db.query(`select * from public.campus_task_board($1,'${TODAY}')`, [TEAM])).rows
     .map((r) => r.campus_task_board || r.value || Object.values(r)[0])
     .filter((v) => v && v.id === created.task_plan_id);
   const today = todayRows[0];
   if (today?.title !== '今日任务' || today.items[0].deadline_time !== '18:00') throw new Error(JSON.stringify(today));
   await asOwner();
-  const tomorrow = await one(`select * from public.campus_task_version_on($1,'2026-12-10')`, [created.task_plan_id]);
+  const tomorrow = await one(`select * from public.campus_task_version_on($1,'${TOMORROW}')`, [created.task_plan_id]);
   if (tomorrow?.title !== '今日任务C' || tomorrow.items[0].title !== '改后项目C') throw new Error(JSON.stringify(tomorrow));
   return '今天 18:00 旧项目 / 明天版本 20:00 改后项目C';
 });
 await setIdentity('auth-teacher');
 await check('未开始任务直接更新待生效版本', async () => {
-  const start = (await one(`select ('2026-12-09'::date + 3)::text d`)).d;
+  const start = (await one(`select ($1::date + 3)::text d`, [TODAY])).d;
   const p = await rpc(`select public.campus_save_task_plan(null,$1,'未来任务','team',null,$2,array[]::uuid[],$3::jsonb) value`, [
     TEAM, start, JSON.stringify([{ title: '未来项目', deadline_time: '22:00', weekdays: [1, 2, 3, 4, 5, 6, 7] }])
   ]);
@@ -362,7 +371,7 @@ await check('未开始任务直接更新待生效版本', async () => {
 // 已开始任务连续把开始日推到未来：今天必须保留原版本，次日只合并一份待生效版。
 await setIdentity('auth-teacher');
 await check('已开始任务反复推迟开始日不覆盖今天版本', async () => {
-  const futureStart = (await one(`select ('2026-12-09'::date + 5)::text d`)).d;
+  const futureStart = (await one(`select ($1::date + 5)::text d`, [TODAY])).d;
   const items = JSON.stringify([{ id: created.task_item_ids[0], title: '推迟项目', deadline_time: '21:00', weekdays: [1, 2, 3, 4, 5, 6, 7] }]);
   const first = await rpc(`select public.campus_save_task_plan($1,$2,'推迟一','team',null,$3,array[]::uuid[],$4::jsonb) value`, [
     created.task_plan_id, TEAM, futureStart, items
@@ -370,25 +379,26 @@ await check('已开始任务反复推迟开始日不覆盖今天版本', async (
   const second = await rpc(`select public.campus_save_task_plan($1,$2,'推迟二','team',null,$3,array[]::uuid[],$4::jsonb) value`, [
     created.task_plan_id, TEAM, futureStart, items
   ]);
-  if (first.effective_on !== '2026-12-10' || second.effective_on !== '2026-12-10') {
+  if (first.effective_on !== TOMORROW || second.effective_on !== TOMORROW) {
     throw new Error(`first=${first.effective_on} second=${second.effective_on}`);
   }
   await asOwner();
-  const todayRow = await one(`select title,items from public.campus_task_version_on($1,'2026-12-09')`, [created.task_plan_id]);
-  const tomorrowRow = await one(`select title,starts_on from public.campus_task_version_on($1,'2026-12-10')`, [created.task_plan_id]);
+  const todayRow = await one(`select title,items from public.campus_task_version_on($1,'${TODAY}')`, [created.task_plan_id]);
+  const tomorrowRow = await one(`select title,starts_on from public.campus_task_version_on($1,'${TOMORROW}')`, [created.task_plan_id]);
   if (todayRow?.title !== '今日任务' || todayRow.items[0]?.title !== '原项目') {
     throw new Error('今天的版本被覆盖：' + JSON.stringify(todayRow));
   }
   if (tomorrowRow?.title !== '推迟二' || tomorrowRow.starts_on.toISOString().slice(0, 10) !== futureStart) {
     throw new Error('次日版本不符：' + JSON.stringify(tomorrowRow));
   }
-  const n = await scalar(`select count(*)::int n from public.campus_task_plan_versions where task_plan_id=$1 and effective_on >= '2026-12-10'`, [created.task_plan_id]);
+  const n = await scalar(`select count(*)::int n from public.campus_task_plan_versions where task_plan_id=$1 and effective_on >= '${TOMORROW}'`, [created.task_plan_id]);
   if (n !== 1) throw new Error('待生效版本数=' + n);
   return `今天仍是今日任务/原项目，明天唯一版本推迟二（开始 ${futureStart}）`;
 });
 
 // 跨日补交规则助手：按打卡日的版本给标题、截止和星期。
 await check('跨日补交按打卡日版本读取规则', async () => {
+  await asOwner();
   const row = await one(`select public.campus_version_item(public.campus_task_version_on($1,'2026-12-04'),$2) rule`, [PLAN, ITEM]);
   if (row.rule?.title !== '旧项目' || row.rule?.deadline_time !== '20:00') throw new Error(JSON.stringify(row.rule));
   return '12-04 旧项目 20:00';
@@ -419,7 +429,7 @@ await check('再次加入沿用原周期起点，不产生重复开放周期', a
   await db.exec(`update campus_team_members set active=true where team_id='${TEAM}' and profile_id='${PROFILE_D}'`);
   const open = await db.query(`select effective_from from public.campus_membership_periods
                                 where kind='team' and team_id=$1 and profile_id=$2 and effective_to is null`, [TEAM, PROFILE_D]);
-  if (open.rows.length !== 1 || open.rows[0].effective_from.toISOString().slice(0, 10) !== '2026-12-10') {
+  if (open.rows.length !== 1 || open.rows[0].effective_from.toISOString().slice(0, 10) !== TOMORROW) {
     throw new Error(JSON.stringify(open.rows));
   }
   return '仍为 1 个开放周期';
@@ -428,8 +438,8 @@ await check('当天换班次日才计入统计', async () => {
   // 学生丙自 11-01 在换班组；今天换到历史团队，今天仍算换班组，明天才算历史团队。
   await db.exec(`update campus_team_members set active=false where team_id='${TEAM_B}' and profile_id='${PROFILE_C}'`);
   await db.exec(`update campus_team_members set active=true where team_id='${TEAM}' and profile_id='${PROFILE_C}'`);
-  const todayRole = await one(`select public.campus_team_role_on($1,$2,'2026-12-09') role, public.campus_team_role_on($3,$2,'2026-12-09') roleb`, [TEAM, PROFILE_C, TEAM_B]);
-  const nextRole = await one(`select public.campus_team_role_on($1,$2,'2026-12-10') role, public.campus_team_role_on($3,$2,'2026-12-10') roleb`, [TEAM, PROFILE_C, TEAM_B]);
+  const todayRole = await one(`select public.campus_team_role_on($1,$2,'${TODAY}') role, public.campus_team_role_on($3,$2,'${TODAY}') roleb`, [TEAM, PROFILE_C, TEAM_B]);
+  const nextRole = await one(`select public.campus_team_role_on($1,$2,'${TOMORROW}') role, public.campus_team_role_on($3,$2,'${TOMORROW}') roleb`, [TEAM, PROFILE_C, TEAM_B]);
   if (todayRole.role !== null || todayRole.roleb !== 'student' || nextRole.role !== 'student' || nextRole.roleb !== null) {
     throw new Error(JSON.stringify({ todayRole, nextRole }));
   }
@@ -479,9 +489,9 @@ await check('新建团队负责人当天即可读写和管理自己的团队', a
 });
 
 await setIdentity('auth-c');
-await expectError('当天新加入团队的学生不能读新队任务板', () => db.query(`select * from public.campus_task_board($1,'2026-12-09')`, [TEAM]), 'team_access_denied');
-await expectError('当天新加入团队的学生不能读新队名单', () => db.query(`select * from public.campus_team_roster($1,'2026-12-09')`, [TEAM]), 'team_access_denied');
-await expectError('普通学生不能读未来日期名单', () => db.query(`select * from public.campus_team_roster($1,'2026-12-11')`, [TEAM]), 'date_out_of_scope');
+await expectError('当天新加入团队的学生不能读新队任务板', () => db.query(`select * from public.campus_task_board($1,'${TODAY}')`, [TEAM]), 'team_access_denied');
+await expectError('当天新加入团队的学生不能读新队名单', () => db.query(`select * from public.campus_team_roster($1,'${TODAY}')`, [TEAM]), 'team_access_denied');
+await expectError('普通学生不能读未来日期名单', () => db.query(`select * from public.campus_team_roster($1,'${FUTURE}')`, [TEAM]), 'date_out_of_scope');
 await expectError('普通学生不能读很早以前名单', () => db.query(`select * from public.campus_team_roster($1,'2026-10-01')`, [TEAM]), 'date_out_of_scope');
 
 // 权限：学生、外部、anon、老师、负责人、管理员。
@@ -496,25 +506,25 @@ await check('老师可读当日学生名单（与任务同一口径）', async (
 });
 await setIdentity('auth-a');
 await check('学生可读本团队当日学生名单', async () => {
-  const rows = await db.query(`select * from public.campus_team_roster($1,'2026-12-09')`, [TEAM]);
+  const rows = await db.query(`select * from public.campus_team_roster($1,'${TODAY}')`, [TEAM]);
   if (rows.rows.length !== 2) throw new Error(`roster=${rows.rows.length}`);
   return '2 名学生';
 });
 await check('学生可读本团队当天任务板', async () => {
-  const rows = await db.query(`select * from public.campus_task_board($1,'2026-12-09')`, [TEAM]);
+  const rows = await db.query(`select * from public.campus_task_board($1,'${TODAY}')`, [TEAM]);
   if (rows.rows.length < 1) throw new Error('空任务板');
   return `${rows.rows.length} 个任务`;
 });
-await expectError('学生不能读未来任务板', () => db.query(`select * from public.campus_task_board($1,'2026-12-11')`, [TEAM]), 'date_out_of_scope');
-await expectError('学生不能读未来团队上下文', () => db.query(`select public.campus_team_context($1,'2026-12-11')`, [TEAM]), 'date_out_of_scope');
-await expectError('学生不能为未来日期取本人上下文', () => rpc(`select public.campus_my_context('2026-12-11') value`), 'date_out_of_scope');
+await expectError('学生不能读未来任务板', () => db.query(`select * from public.campus_task_board($1,'${FUTURE}')`, [TEAM]), 'date_out_of_scope');
+await expectError('学生不能读未来团队上下文', () => db.query(`select public.campus_team_context($1,'${FUTURE}')`, [TEAM]), 'date_out_of_scope');
+await expectError('学生不能为未来日期取本人上下文', () => rpc(`select public.campus_my_context('${FUTURE}') value`), 'date_out_of_scope');
 await expectError('学生不能读过早任务板', () => db.query(`select * from public.campus_task_board($1,'2026-10-01')`, [TEAM]), 'date_out_of_scope');
 await setIdentity('auth-out');
-await expectError('外部学生不能读团队任务板', () => db.query(`select * from public.campus_task_board($1,'2026-12-09')`, [TEAM]), 'team_access_denied');
+await expectError('外部学生不能读团队任务板', () => db.query(`select * from public.campus_task_board($1,'${TODAY}')`, [TEAM]), 'team_access_denied');
 await setIdentity('auth-anon', 'anon');
 await expectError('anon 不能读报表', () => rpc(`select public.campus_report_overview($1,'2026-12-01','2026-12-02') value`, [TEAM]), 'permission denied');
-await expectError('anon 不能读任务板', () => db.query(`select * from public.campus_task_board($1,'2026-12-09')`, [TEAM]), 'permission denied');
-await expectError('anon 不能读学生名单', () => db.query(`select * from public.campus_team_roster($1,'2026-12-09')`, [TEAM]), 'permission denied');
+await expectError('anon 不能读任务板', () => db.query(`select * from public.campus_task_board($1,'${TODAY}')`, [TEAM]), 'permission denied');
+await expectError('anon 不能读学生名单', () => db.query(`select * from public.campus_team_roster($1,'${TODAY}')`, [TEAM]), 'permission denied');
 await setIdentity('auth-leader');
 await check('负责人可读在用团队报表', async () => {
   const data = await rpc(`select public.campus_report_overview($1,'2026-12-02','2026-12-02') value`, [TEAM]);
@@ -540,8 +550,8 @@ await check('隐藏团队学生 RLS 下读不到任务和子项', async () => {
   if (plans !== 0 || items !== 0) throw new Error(`plans=${plans} items=${items}`);
   return '计划和子项均为 0';
 });
-await expectError('隐藏团队学生不能读任务板', () => db.query(`select * from public.campus_task_board($1,'2026-12-09')`, [TEAM]), 'team_access_denied');
-await expectError('隐藏团队学生不能读团队上下文', () => db.query(`select public.campus_team_context($1,'2026-12-09')`, [TEAM]), 'team_access_denied');
+await expectError('隐藏团队学生不能读任务板', () => db.query(`select * from public.campus_task_board($1,'${TODAY}')`, [TEAM]), 'team_access_denied');
+await expectError('隐藏团队学生不能读团队上下文', () => db.query(`select public.campus_team_context($1,'${TODAY}')`, [TEAM]), 'team_access_denied');
 await setIdentity('admin-campus');
 await check('系统管理员可读隐藏团队历史', async () => {
   const data = await rpc(`select public.campus_report_overview($1,'2026-12-02','2026-12-02') value`, [TEAM]);
@@ -791,6 +801,6 @@ update campus_team_members set active=true where team_id='90000000-0000-4000-800
 await asOwner();
 const fails = results.filter((x) => x.startsWith('FAIL')).length;
 for (const line of results) console.log(line);
-console.log(`TOTAL pass=${results.length - fails} fail=${fails}`);
+console.log(`TOTAL pass=${results.length - fails} fail=${fails} mode=${WITH_13 ? '08/09/12/13' : '08/09/12'}`);
 await db.close();
 if (fails) process.exitCode = 1;

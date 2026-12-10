@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Campus Admin Mock</title>
+<link rel="stylesheet" href="../campus.css">
+</head>
+<body>
+<main id="campus-app" class="campus-app" aria-live="polite"></main>
+<div id="campus-toast" class="toast" role="status" hidden></div>
+<script>
+(function () {
+  const TODAY = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' });
+  const d = new Date(TODAY + 'T12:00:00+08:00'); d.setDate(d.getDate() + 1);
+  const TOMORROW = d.toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' });
+  const now = new Date().toISOString();
+  const data = {
+    context: { profile: null, system_admin: true, memberships: [], teams: [] },
+    adminTeams: [],
+    invites: [],
+    calls: [],
+    teamSeq: 0
+  };
+  const teamId = () => 'team-' + (++data.teamSeq);
+  const code = () => ('A1B2C3D4E5F60718293A4B5C6D7E8F90' + data.teamSeq).slice(0, 32);
+  function teamByName(id) { return data.adminTeams.find((t) => t.id === id); }
+  function account(email) {
+    email = String(email || '').trim().toLowerCase();
+    if (!email) return { found: false, reason: 'invalid_email', email };
+    if (email === 'unknown@example.cn') return { found: false, reason: 'account_not_found', email };
+    if (email === 'student@example.cn') {
+      return {
+        found: true, eligible: true, email, auth_uid: 'auth-s', display_name: '学生甲', auth_status: 'active',
+        has_profile: true, current_type: 'student',
+        profile: { id: 'p-s', display_name: '学生甲', base_account_type: 'student', account_type: 'student', active: true },
+        memberships: [{ team_id: 't-old', team_name: '原团队', role: 'student', status: 'current', effective_from: '2026-12-01', effective_to: null }],
+        active_class_count: 1, active_leader_team: null,
+        changes: ['身份由学生改为团队负责人', '原校园团队、班级关系于生效日 00:00 关闭', '今天的任务、权限与历史统计仍按原身份', '授予所选校园团队的任务、班级、成员与统计管理权限']
+      };
+    }
+    if (email === 'teacher@example.cn') {
+      return {
+        found: true, eligible: true, email, auth_uid: 'auth-t', display_name: '老师甲', auth_status: 'active',
+        has_profile: true, current_type: 'teacher',
+        profile: { id: 'p-t', display_name: '老师甲', base_account_type: 'teacher', account_type: 'teacher', active: true },
+        memberships: [{ team_id: 't-old', team_name: '原团队', role: 'teacher', status: 'current', effective_from: '2026-12-01', effective_to: null }],
+        active_class_count: 0, active_leader_team: null,
+        changes: ['身份由老师改为团队负责人', '原校园团队、班级关系于生效日 00:00 关闭', '今天的任务、权限与历史统计仍按原身份', '授予所选校园团队的任务、班级、成员与统计管理权限']
+      };
+    }
+    if (email === 'busy@example.cn') {
+      return { found: true, eligible: false, reason: 'leader_active_team_exists', email, auth_uid: 'auth-b', display_name: '忙碌负责人', has_profile: true, current_type: 'team_leader', memberships: [], profile: { id: 'p-b', display_name: '忙碌负责人', active: true, account_type: 'team_leader' } };
+    }
+    if (email === 'disabled@example.cn') {
+      return { found: true, eligible: false, reason: 'account_disabled', email, auth_uid: 'auth-d', display_name: '停用账号', has_profile: true, current_type: 'team_leader', memberships: [], profile: { id: 'p-d', display_name: '停用账号', active: false, account_type: 'team_leader' } };
+    }
+    return {
+      found: true, eligible: true, email, auth_uid: 'auth-' + email, display_name: email.split('@')[0], auth_status: 'active',
+      has_profile: false, current_type: null, profile: null, memberships: [], active_class_count: 0, active_leader_team: null,
+      changes: ['建立负责人资料', '授予所选校园团队的任务、班级、成员与统计管理权限']
+    };
+  }
+  function lookup(email, team, teamName) {
+    const a = account(email);
+    if (!a.found) return a;
+    const mode = team || a.current_type === 'student' || a.current_type === 'teacher' ? 'next_day' : 'immediate';
+    const effectiveOn = mode === 'next_day' ? TOMORROW : TODAY;
+    // 与 SQL 口径一致：团队名、UID、profile 与关系都进入确认内容；这里只做确定性伪指纹。
+    const confirm = {
+      email: a.email, auth_uid: a.auth_uid, profile_id: a.profile ? a.profile.id : null,
+      mode, effective_on: effectiveOn, team_id: team ? team.id : null,
+      team_name: team ? team.name : (String(teamName || '').trim() || null)
+    };
+    return Object.assign(a, {
+      eligible: a.eligible !== false,
+      target_team: team ? { id: team.id, name: team.name, team_code: team.team_code, hidden: team.hidden } : null,
+      effect: { mode, effective_on: effectiveOn },
+      confirm,
+      fingerprint: 'fp-' + JSON.stringify(confirm)
+    });
+  }
+  function addTeam(name, withLeader, email) {
+    const id = teamId();
+    const team = { id, name, team_code: code(), hidden: false, created_at: now, leader_profile_id: null, leaders: [], leader_count: 0, pending_leader_count: 0 };
+    data.adminTeams.push(team);
+    data.context.teams.push({ id, name, team_code: team.team_code, hidden: false, leader_profile_id: null, created_at: now, updated_at: now });
+    if (withLeader) addLeader(team, email, false);
+    return team;
+  }
+  function addLeader(team, email, forcePending) {
+    const a = lookup(email, team);
+    const pending = forcePending || a.effect.mode === 'next_day';
+    team.leaders.push({ profile_id: a.profile ? a.profile.id : 'p-' + email, display_name: a.display_name, pending });
+    team.leader_count = team.leaders.length;
+    team.pending_leader_count = team.leaders.filter((l) => l.pending).length;
+    if (!team.leader_profile_id) team.leader_profile_id = team.leaders[0].profile_id;
+    const ctxTeam = data.context.teams.find((t) => t.id === team.id);
+    if (ctxTeam) ctxTeam.leader_profile_id = team.leader_profile_id;
+  }
+  function builder(table) {
+    const st = { filters: [], orders: [], range: null, limit: null };
+    const b = {
+      select() { return b; }, eq(k, v) { st.filters.push(['eq', k, v]); return b; }, in(k, a) { st.filters.push(['in', k, a]); return b; },
+      gte(k, v) { st.filters.push(['gte', k, v]); return b; }, lte(k, v) { st.filters.push(['lte', k, v]); return b; },
+      order(k, o) { st.orders.push([k, o || {}]); return b; },
+      range(f, t) { st.range = [f, t]; return b; }, limit(n) { st.limit = n; return b; },
+      then(resolve) {
+        let rows = (table === 'campus_invite_codes' ? data.invites : []).slice();
+        for (const [kind, key, value] of st.filters) {
+          if (kind === 'eq') rows = rows.filter((row) => row[key] === value);
+          else if (kind === 'in') rows = rows.filter((row) => value.includes(row[key]));
+        }
+        for (const [key, o] of st.orders.slice().reverse()) rows.sort((a, c) => { const av = a[key], cv = c[key]; if (av === cv) return 0; const cmp = av < cv ? -1 : 1; return o.ascending === false ? -cmp : cmp; });
+        if (st.range) rows = rows.slice(st.range[0], st.range[1] + 1);
+        if (st.limit != null) rows = rows.slice(0, st.limit);
+        resolve({ data: rows, error: null });
+      },
+      catch(onErr) { return b.then(undefined, onErr); }
+    };
+    return b;
+  }
+  const fakeSb = {
+    from: builder,
+    async rpc(name, params) {
+      data.calls.push({ name, params });
+      if (name === 'campus_my_context') return { data: Object.assign({}, data.context, { teams: data.context.teams.slice() }), error: null };
+      if (name === 'campus_admin_teams') return { data: data.adminTeams.map((t) => Object.assign({}, t, { leaders: t.leaders.slice() })), error: null };
+      if (name === 'campus_admin_lookup_account') {
+        const team = params.p_team_id ? teamByName(params.p_team_id) : null;
+        return { data: lookup(params.p_email, team, params.p_team_name), error: null };
+      }
+      if (name === 'campus_admin_create_team') {
+        const a = params.p_leader_email ? lookup(params.p_leader_email, null, params.p_name) : null;
+        if (a && !a.eligible) return { data: null, error: new Error(a.reason) };
+        if (a) {
+          const profileId = a.profile ? a.profile.id : null;
+          if (!params.p_expected_auth_uid || params.p_confirm_fingerprint !== a.fingerprint
+              || (params.p_expected_profile_id || null) !== profileId) {
+            return { data: null, error: new Error('confirm_stale') };
+          }
+        }
+        const team = addTeam(String(params.p_name || '').trim(), Boolean(params.p_leader_email), params.p_leader_email);
+        return {
+          data: {
+            team_id: team.id, team_code: team.team_code, name: team.name,
+            leader: a ? { mode: a.effect.mode, effective_on: a.effect.effective_on, display_name: a.display_name, email: a.email } : null
+          }, error: null
+        };
+      }
+      if (name === 'campus_admin_authorize_leader') {
+        const team = teamByName(params.p_team_id);
+        if (!team) return { data: null, error: new Error('team_not_found') };
+        const a = lookup(params.p_email, team);
+        if (!a.found) return { data: null, error: new Error(a.reason || 'account_not_found') };
+        if (!a.eligible) return { data: null, error: new Error(a.reason || 'lookup_stale') };
+        const profileId = a.profile ? a.profile.id : null;
+        if (!params.p_expected_auth_uid || params.p_confirm_fingerprint !== a.fingerprint
+            || (params.p_expected_profile_id || null) !== profileId) {
+          return { data: null, error: new Error('confirm_stale') };
+        }
+        if (team.leaders.some((l) => l.display_name === a.display_name)) return { data: null, error: new Error('already_leader') };
+        addLeader(team, params.p_email, true);
+        return { data: { status: 'granted', team_id: team.id, mode: 'next_day', effective_on: TOMORROW, display_name: a.display_name, email: a.email }, error: null };
+      }
+      if (name === 'campus_issue_invite') {
+        const invite = { id: 'inv-' + (data.invites.length + 1), code: 'INV' + (data.invites.length + 1), invite_type: params.p_type, team_id: params.p_team_id || null, max_uses: params.p_max_uses, used_count: 0, expires_at: params.p_expires_at || null, revoked_at: null, created_at: now };
+        data.invites.push(invite);
+        return { data: invite, error: null };
+      }
+      return { data: null, error: new Error('unexpected_rpc_' + name) };
+    },
+    storage: { from() { return { async createSignedUrls() { return { data: [], error: null }; } }; } },
+    auth: { async getSession() { return { data: { session: { user: { id: 'admin-auth', email: 'admin@example.cn' } } }, error: null }; }, async signOut() { return { error: null }; } }
+  };
+  window.__campusMock = {
+    data,
+    calls: () => data.calls.slice(),
+    clearCalls: () => { data.calls.length = 0; },
+    reset() {
+      data.context = { profile: null, system_admin: true, memberships: [], teams: [] };
+      data.adminTeams = []; data.invites = []; data.calls = []; data.teamSeq = 0;
+    }
+  };
+  window.supabase = { createClient: () => fakeSb };
+})();
+</script>
+<script>window.APP_CONFIG = { supabaseUrl: 'https://app.example.test/sb', supabaseKey: 'public-test-key' };</script>
+<script src="../vendor/cloud-adapter.js"></script>
+<script src="../campus.js"></script>
+</body>
+</html>
