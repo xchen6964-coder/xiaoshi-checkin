@@ -262,6 +262,17 @@
       : `这个教师码只对应 ${info.teams[0].name}，注册后直接进入。`;
   }
 
+  // 库里没装 SQL-16 时，注册函数还是 2 参数版本；这里自动退回，避免注册直接失败。
+  async function registerWithInvite(code, fullName, teamId) {
+    try {
+      return await rpc('campus_register_with_invite', { p_code: code, p_full_name: fullName, p_team_id: teamId || null });
+    } catch (error) {
+      const message = String((error && error.message) || error);
+      if (!/p_team_id|PGRST202|does not exist|schema cache/i.test(message)) throw error;
+      return rpc('campus_register_with_invite', { p_code: code, p_full_name: fullName });
+    }
+  }
+
   function renderUnregistered() {
     authFrame('完成校园版登记', '账号已创建，但尚未绑定校园角色。请使用管理员发放的邀请码完成登记。', `<form data-form="register-existing">${input('full_name', '姓名', state.pendingFullName || (state.session && state.session.user_metadata && state.session.user_metadata.full_name), { required: true, max: 80 })}${input('invite_code', '邀请码', '', { required: true, placeholder: '输入管理员发放的邀请码', act: 'invite-code' })}<div class="field" data-register-team hidden><label for="register_team">选择校园团队</label><select class="select" id="register_team" name="team_id"></select><p class="help" data-register-team-hint></p></div><div class="error">${esc(state.error)}</div>${primaryButton('绑定校园身份', 'complete-registration', 'btn-block')}<p class="help auth-register-note">如果之前的邀请码无效，请用这个账号和密码登录后继续；也可以直接在此输入新的有效邀请码。</p><div class="auth-links"><span></span><button class="btn-link" type="button" data-act="logout">退出登录</button></div></form>`);
   }
@@ -287,6 +298,8 @@
 
   async function render() {
     state.error = '';
+    const viewAtStart = state.view;
+    const sessionAtStart = state.session;
     // 未登录时也要能进注册和找回密码，不能一律打回登录页
     if (state.view === 'login') return renderLogin();
     if (state.view === 'register') return renderRegister();
@@ -314,6 +327,8 @@
     if (state.mustChangePassword && state.view !== 'password') {
       body = `<div class="notice notice-warn" style="margin-bottom:12px">你还在用初始密码 123456，建议现在改成自己的。<button class="btn btn-sm" type="button" data-act="open-password" style="margin-left:8px">改密码</button></div>` + body;
     }
+    // 渲染期间视图或登录态变了，说明有更新的请求已经接管，丢弃这次结果，避免导航和内容对不上。
+    if (state.view !== viewAtStart || state.session !== sessionAtStart) return;
     app.innerHTML = appShell(body);
   }
 
@@ -973,7 +988,7 @@
           }
           if (!user) throw new Error('注册成功，但没有取得登录会话。请返回登录后再用邀请码完成校园登记。');
           try {
-            await rpc('campus_register_with_invite', { p_code: code, p_full_name: name, p_team_id: chosenTeam });
+            await registerWithInvite(code, name, chosenTeam);
             try { await rpc('campus_set_login_name', { p_login: login }); }
             catch (nameError) { notify('账号名没写进去（' + errText(nameError) + '），请联系管理员补登记', 7000); }
             await resolveIdentity();
@@ -1005,7 +1020,7 @@
             return;
           }
         }
-        const reg = await rpc('campus_register_with_invite', { p_code: code, p_full_name: name, p_team_id: chosenTeam });
+        const reg = await registerWithInvite(code, name, chosenTeam);
         if (state.lastAccount && LOGIN_RE.test(state.lastAccount)) {
           try { await rpc('campus_set_login_name', { p_login: state.lastAccount }); } catch (_) { /* 账号名已被占用时保留邮箱登录 */ }
         }
@@ -1154,17 +1169,35 @@
           notify('邀请码已生成：' + result.code + '（请复制并发给注册者）', 8000);
           return;
         }
-        const result = await rpc('campus_issue_invite', {
-          p_type: 'teacher', p_max_uses: maxUses, p_team_id: null,
-          p_expires_at: expires, p_team_ids: teamIds
-        });
         const names = teamIds.map((id) => {
           const t = state.teams.find((x) => x.id === id);
           return t ? t.name : '未知团队';
         });
-        state.inviteResults = [{ teamName: names.join('、'), code: result.code }];
-        await render();
-        notify(`教师邀请码已生成：${result.code}（绑定 ${names.length} 个团队）`, 9000);
+        let result;
+        try {
+          result = await rpc('campus_issue_invite', {
+            p_type: 'teacher', p_max_uses: maxUses, p_team_id: null,
+            p_expires_at: expires, p_team_ids: teamIds
+          });
+          state.inviteResults = [{ teamName: names.join('、'), code: result.code }];
+          await render();
+          notify(`教师邀请码已生成：${result.code}（绑定 ${names.length} 个团队）`, 9000);
+        } catch (error) {
+          // 库里还没装 SQL-16 时退回旧方式：一个团队一个码，功能不中断。
+          const message = String((error && error.message) || error);
+          if (!/p_team_ids|PGRST202|does not exist|schema cache/i.test(message)) throw error;
+          const results = [];
+          for (const id of teamIds) {
+            const t = state.teams.find((x) => x.id === id);
+            const one = await rpc('campus_issue_invite', {
+              p_type: 'teacher', p_max_uses: maxUses, p_team_id: id, p_expires_at: expires
+            });
+            results.push({ teamName: t ? t.name : '未知团队', code: one.code });
+          }
+          state.inviteResults = results;
+          await render();
+          notify(`数据库还没装 SQL-16，已按旧方式生成 ${results.length} 个码（一队一码）：` + results.map((r) => r.code).join('、'), 10000);
+        }
       } else if (type === 'submit-checkin') {
         const files = state.pendingPhotos.slice(0, 3);
         if (!files.length) throw new Error('请选择至少一张打卡图片');
