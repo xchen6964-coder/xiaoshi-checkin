@@ -730,13 +730,15 @@
     const activeTeams = state.teams.filter((t) => !t.hidden);
     const noTeams = activeTeams.length === 0;
     const options = activeTeams.map((t) => `<option value="${t.id}">${esc(t.name)} · ${esc(t.team_code)}</option>`).join('');
+    // 教师码可一次勾多个团队：一个团队一个码，避免"只能选一个团队"。
+    const teamChecks = activeTeams.map((t) => `<label><input type="checkbox" name="team_ids" value="${t.id}"><span>${esc(t.name)}<span class="subtle"> · ${esc(t.team_code)}</span></span></label>`).join('');
     const rows = invites.map((invite) => {
       const team = state.teams.find((t) => t.id === invite.team_id);
       const ended = invite.revoked_at || (invite.expires_at && invite.expires_at <= new Date().toISOString()) || invite.used_count >= invite.max_uses;
       const status = invite.revoked_at ? '<span class="pill pill-muted">已撤销</span>' : invite.expires_at && invite.expires_at <= new Date().toISOString() ? '<span class="pill pill-warn">已过期</span>' : invite.used_count >= invite.max_uses ? '<span class="pill pill-muted">名额已用完</span>' : '<span class="pill">有效</span>';
       return `<tr><td><span class="code">${esc(invite.code)}</span></td><td>${esc(roleText(invite.invite_type))}</td><td>${esc(team ? team.name : invite.invite_type === 'student' ? '学生注册后搜索团队' : '创建团队权限')}</td><td>${invite.used_count} / ${invite.max_uses}</td><td>${status}</td><td>${!ended ? `<button class="btn btn-sm" data-act="copy" data-copy="${esc(invite.code)}">复制</button> <button class="btn btn-sm btn-danger" data-act="revoke-invite" data-id="${invite.id}">撤销</button>` : ''}</td></tr>`;
     }).join('');
-    return `${pageHead('系统管理 · 邀请码', '创建可限人数的邀请码，分配学生、教师或团队负责人权限', `<button class="btn" data-act="navigate" data-view="teams">校园团队</button>`)}${statsCards([{ value: activeTeams.length, label: '在用校园团队' }, { value: invites.filter((i) => !i.revoked_at && i.used_count < i.max_uses).length, label: '仍可使用的邀请码' }, { value: invites.reduce((n, i) => n + Math.max(0, i.max_uses - i.used_count), 0), label: '剩余注册名额' }, { value: invites.filter((i) => i.invite_type === 'teacher').length, label: '教师邀请码' }])}<div class="grid-2"><section class="card"><div class="card-head"><h2>创建邀请码</h2></div><form data-form="issue-invite" novalidate><div class="form-grid"><div class="field"><label for="invite_type">权限类型</label><select class="select" id="invite_type" name="type" data-act="invite-type"><option value="student">学生邀请码</option><option value="teacher">教师邀请码</option><option value="team_leader">校园团队负责人邀请码</option></select></div>${input('max_uses', '可注册人数', '10', { type: 'number', required: true, min: 1, max: 10000 })}<div class="field full invite-team-field hidden"><label for="invite_team">绑定校园团队（教师码必选）</label><select class="select" id="invite_team" name="team_id" disabled><option value="">${noTeams ? '请先新建校园团队' : '选择校园团队'}</option>${options}</select><div class="notice notice-warn" data-invite-team-warning ${noTeams ? '' : 'hidden'}>当前没有在用校园团队。教师邀请码必须绑定一个在用团队；请先新建校园团队。<button class="btn btn-sm" type="button" data-act="navigate" data-view="teams" style="margin-left:6px">新建校园团队</button></div></div>${input('expires_at', '有效期（可选）', '', { type: 'datetime-local' })}</div><div class="notice" style="margin:12px 0">学生邀请码只授予学生身份；教师邀请码必须绑定在用团队；负责人邀请码获得创建一个在用团队的资格。学生码和负责人码不绑定团队。</div><div class="error" data-invite-error>${esc(state.error)}</div>${primaryButton('生成邀请码', 'issue-invite', 'btn-block')}</form></section><section class="card"><div class="card-head"><h2>管理规则</h2><span class="pill">系统管理员</span></div><div class="member-row"><span>名额扣减</span><strong>成功完成授权时</strong></div><div class="member-row"><span>邀请码过期</span><strong>默认不过期</strong></div><div class="member-row"><span>邀请码撤销</span><strong>撤销后不能继续注册</strong></div><div class="notice" style="margin-top:12px">系统管理员权限由维护人员在数据库中配置，不允许通过注册表单自行授予。</div></section></div><section class="card"><div class="card-head"><h2>已生成的邀请码</h2><span class="pill">${invites.length} 个</span></div><div class="table-wrap"><table class="table"><thead><tr><th>邀请码</th><th>类型</th><th>绑定团队</th><th>已用 / 上限</th><th>状态</th><th>操作</th></tr></thead><tbody>${rows || '<tr><td colspan="6"><div class="empty">还没有邀请码。</div></td></tr>'}</tbody></table></div></section>`;
+    return `${pageHead('系统管理 · 邀请码', '创建可限人数的邀请码，分配学生、教师或团队负责人权限', `<button class="btn" data-act="navigate" data-view="teams">校园团队</button>`)}${statsCards([{ value: activeTeams.length, label: '在用校园团队' }, { value: invites.filter((i) => !i.revoked_at && i.used_count < i.max_uses).length, label: '仍可使用的邀请码' }, { value: invites.reduce((n, i) => n + Math.max(0, i.max_uses - i.used_count), 0), label: '剩余注册名额' }, { value: invites.filter((i) => i.invite_type === 'teacher').length, label: '教师邀请码' }])}<div class="grid-2"><section class="card"><div class="card-head"><h2>创建邀请码</h2></div><form data-form="issue-invite" novalidate><div class="form-grid"><div class="field"><label for="invite_type">权限类型</label><select class="select" id="invite_type" name="type" data-act="invite-type"><option value="student">学生邀请码</option><option value="teacher">教师邀请码</option><option value="team_leader">校园团队负责人邀请码</option></select></div>${input('max_uses', '可注册人数', '10', { type: 'number', required: true, min: 1, max: 10000 })}<div class="field full invite-team-field hidden"><label>绑定校园团队（教师码必选，可多选）</label><div class="student-checks" data-invite-teams>${teamChecks}</div><p class="help">勾几个团队就生成几个教师码，每个团队一个。教师用对应码注册后直接进入该团队。</p><div class="notice notice-warn" data-invite-team-warning ${noTeams ? '' : 'hidden'}>当前没有在用校园团队。教师邀请码必须绑定在用团队；请先新建校园团队。<button class="btn btn-sm" type="button" data-act="navigate" data-view="teams" style="margin-left:6px">新建校园团队</button></div></div>${input('expires_at', '有效期（可选）', '', { type: 'datetime-local' })}</div><div class="notice" style="margin:12px 0">学生邀请码只授予学生身份；教师邀请码必须绑定在用团队；负责人邀请码获得创建一个在用团队的资格。学生码和负责人码不绑定团队。</div><div class="error" data-invite-error>${esc(state.error)}</div>${primaryButton('生成邀请码', 'issue-invite', 'btn-block')}</form>${state.inviteResults && state.inviteResults.length ? `<div class="notice" style="margin-top:10px"><strong>刚生成的邀请码</strong>${state.inviteResults.map((r) => `<div class="member-row"><span>${esc(r.teamName)}</span><span><span class="code">${esc(r.code)}</span> <button class="btn btn-sm" type="button" data-act="copy" data-copy="${esc(r.code)}">复制</button></span></div>`).join('')}</div>` : ''}</section><section class="card"><div class="card-head"><h2>管理规则</h2><span class="pill">系统管理员</span></div><div class="member-row"><span>名额扣减</span><strong>成功完成授权时</strong></div><div class="member-row"><span>邀请码过期</span><strong>默认不过期</strong></div><div class="member-row"><span>邀请码撤销</span><strong>撤销后不能继续注册</strong></div><div class="notice" style="margin-top:12px">系统管理员权限由维护人员在数据库中配置，不允许通过注册表单自行授予。</div></section></div><section class="card"><div class="card-head"><h2>已生成的邀请码</h2><span class="pill">${invites.length} 个</span></div><div class="table-wrap"><table class="table"><thead><tr><th>邀请码</th><th>类型</th><th>绑定团队</th><th>已用 / 上限</th><th>状态</th><th>操作</th></tr></thead><tbody>${rows || '<tr><td colspan="6"><div class="empty">还没有邀请码。</div></td></tr>'}</tbody></table></div></section>`;
   }
 
   function reportStudentFilter(ctx) {
@@ -1103,21 +1105,34 @@
       } else if (type === 'issue-invite') {
         const inviteType = String(data.get('type') || 'student');
         const maxUses = Number(data.get('max_uses'));
-        const selectedTeam = String(data.get('team_id') || '').trim();
-        if (!Number.isInteger(maxUses) || maxUses < 1) throw new Error('可注册人数需为大于 0 的整数');
-        if (inviteType === 'teacher' && !selectedTeam) {
-          const hasTeam = state.teams.some((t) => !t.hidden);
-          throw new Error(hasTeam ? '教师邀请码必须选择一个在用校园团队。' : '当前没有在用校园团队。请先新建校园团队，再生成教师邀请码。');
-        }
-        const teamId = inviteType === 'teacher' ? selectedTeam : null;
+        const teamIds = data.getAll('team_ids').map(String).filter(Boolean);
         const exp = String(data.get('expires_at') || '').trim();
         const expires = exp ? new Date(exp + '+08:00').toISOString() : null;
-        const result = await rpc('campus_issue_invite', {
-          p_type: inviteType, p_max_uses: maxUses,
-          p_team_id: teamId,
-          p_expires_at: expires
-        });
-        await render(); notify('邀请码已生成：' + result.code + '（请复制并发给注册者）', 8000);
+        const activeTeamCount = state.teams.filter((t) => !t.hidden).length;
+        if (!Number.isInteger(maxUses) || maxUses < 1) throw new Error('可注册人数需为大于 0 的整数');
+        if (inviteType === 'teacher' && !teamIds.length) {
+          throw new Error(activeTeamCount ? '教师邀请码至少要勾一个在用校园团队。' : '当前没有在用校园团队。请先新建校园团队，再生成教师邀请码。');
+        }
+        if (inviteType !== 'teacher') {
+          const result = await rpc('campus_issue_invite', {
+            p_type: inviteType, p_max_uses: maxUses, p_team_id: null, p_expires_at: expires
+          });
+          state.inviteResults = [];
+          await render();
+          notify('邀请码已生成：' + result.code + '（请复制并发给注册者）', 8000);
+          return;
+        }
+        const results = [];
+        for (const teamId of teamIds) {
+          const team = state.teams.find((t) => t.id === teamId);
+          const res = await rpc('campus_issue_invite', {
+            p_type: 'teacher', p_max_uses: maxUses, p_team_id: teamId, p_expires_at: expires
+          });
+          results.push({ teamName: team ? team.name : '未知团队', code: res.code });
+        }
+        state.inviteResults = results;
+        await render();
+        notify(`已生成 ${results.length} 个教师邀请码：` + results.map((r) => r.code).join('、'), 9000);
       } else if (type === 'submit-checkin') {
         const files = state.pendingPhotos.slice(0, 3);
         if (!files.length) throw new Error('请选择至少一张打卡图片');
@@ -1190,17 +1205,15 @@
   function updateInviteFields() {
     const type = document.getElementById('invite_type') && document.getElementById('invite_type').value;
     const block = document.querySelector('.invite-team-field');
-    const select = document.getElementById('invite_team');
+    const boxes = [...document.querySelectorAll('[data-invite-teams] input[type="checkbox"]')];
     const warning = document.querySelector('[data-invite-team-warning]');
     const isTeacher = type === 'teacher';
-    const hasTeam = Boolean(select && [...select.options].some((o) => o.value));
     if (block) block.classList.toggle('hidden', !isTeacher);
-    if (select) {
-      select.required = isTeacher;
-      select.disabled = !isTeacher;
-      if (!isTeacher) select.value = '';
-    }
-    if (warning) warning.hidden = !(isTeacher && !hasTeam);
+    boxes.forEach((box) => {
+      box.disabled = !isTeacher;
+      if (!isTeacher) box.checked = false;
+    });
+    if (warning) warning.hidden = !(isTeacher && !boxes.length);
   }
 
   async function onAction(event) {
