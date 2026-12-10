@@ -57,6 +57,7 @@ node tests/campus-admin-run.mjs    # 35 项：真实 campus.js 页面 + 假后�
 | 11 | `11-campus-photo-retention.sql` | 管理员永久删除队列及 Storage 后台清理任务（本版不执行；校园版前端已关闭永久删除入口） |
 | 12 | `12-campus-history.sql` | 历史统计正式实现：任务生效版本、成员日周期、精确基线、任务板与报表 RPC |
 | 13 | `13-campus-admin-teams.sql` | 管理员新建团队（负责人可为空）、按完整邮箱精确查账号、授权负责人、身份/成员周期次日生效（**本轮只本地验证，未线上执行**） |
+| 14 | `14-campus-accounts.sql` | 账号登录改造：`login_name`、管理员批量建号（直接写 `auth.users`，初始密码 123456）、学员用学生邀请码改密码、初始密码提示 |
 
 首次开通时，部署维护人需把已登录的系统管理员 Auth UID 手动加入受保护的管理员表；不要给前端 service key：
 
@@ -66,7 +67,7 @@ values ('替换为管理员的 Supabase Auth UID')
 on conflict (auth_uid) do nothing;
 ```
 
-校园版的找回密码流程使用邮箱一次性验证码。上线前需在 Supabase Auth 的密码重设邮件模板中发送 `{{ .Token }}` 验证码；默认只含重设链接的模板与页面的验证码输入方式不匹配。
+校园版从 `14` 起不再依赖邮箱找回密码：登录用「账号或邮箱」，账号在后台映射成 `<账号>@students.xiaoshi.local` 的内部邮箱，只给 Supabase Auth 识别，不收信。学员忘密码用「账号 + 学生邀请码」重设；教师和管理员由维护人员在 Supabase 后台重置。
 
 本版执行 `12` 后才具备历史统计；它只建立历史表、函数和权限，不执行照片上传或清理。首次执行会把第一个完整上海自然日写成统计基线，之后重跑不会重置基线或历史。
 
@@ -79,3 +80,20 @@ on conflict (auth_uid) do nothing;
 如果以后重跑 `12-campus-history.sql`，它会把部分函数恢复成 12 的旧版本，因此必须在重跑 12 后再重跑一次 `13`。线上执行 13 前，先使用内部审批文件里的只读 preflight 查询核对基线、`leader_profile_id` 空值、开放负责人周期和函数 ACL；执行后再跑 postflight。回退不能删除真实团队、历史或权限记录；如果新建的空团队已经让 `leader_profile_id` 出现空值，就不能强行恢复 `not null`，只能保留可空并停用新增入口。
 
 本版不执行 `11`；以下仅说明仓库内该脚本的用途，不代表本版已部署或已验收。`11` 依赖 Supabase 的 `pg_net`、`pg_cron` 和 Vault，并从 Vault 读取已由旧版 `07-retention.sql` 使用的 `service_role_key`。硬删除先清除数据库记录并把图片路径写入队列；只有 Storage 返回成功或对象已不存在，后台任务才标记图片已清理。`node sql/verify-campus.mjs` 在本地验证校园表、RPC 与 RLS；PGlite 不包含 Supabase Storage/Vault 元数据，以上 Supabase 侧策略与定时任务仍需在目标环境单独验收。
+
+### 14 号脚本（账号登录、批量建号、邀请码改密）
+
+`14` 在 `13` 之后执行，整份可重复跑。它只做增量：`campus_profiles` 增加 `login_name` 与 `must_change_password`，新增 `campus_login_available`、`campus_admin_create_student`、`campus_reset_password_with_invite`、`campus_clear_must_change`、`campus_my_flags`、`campus_set_login_name` 六个函数，以及改密失败计数表 `campus_password_attempts`。不改团队、任务、打卡历史。
+
+账号在后端映射为 `<账号>@students.xiaoshi.local` 的内部邮箱，只给 Supabase Auth 识别，不投递邮件。老邮箱账号不受影响，登录框填邮箱照旧。
+
+**批量建号直接写 `auth.users` + `auth.identities`，属于 GoTrue 未公开的用法。** 函数按 `information_schema` 动态拼列，缺列不报错；但 Supabase 若改了口令校验方式就会失效。所以执行后必须走一次真实验收：
+
+1. 管理员进「批量建号」，输入 1 个测试姓名，生成并创建。
+2. 退出，用生成的账号 + `123456` 登录。
+3. 登录成功 → 再测「忘记密码」：用账号 + 一个在用学生邀请码改成新密码，再用新密码登录。
+4. 任一步失败，先在 SQL Editor 对比 `select * from auth.users where email like '%@students.xiaoshi.local'` 与一个正常注册账号的行差异。
+
+回退：不删历史数据；把测试账号在 `campus_profiles` 置 `active=false` 即可停用，`login_name` 可置空回到邮箱登录。
+
+本地测试：`node sql/verify-campus-accounts.mjs`（15 项，含假 auth 表、bcrypt 校验、限速与权限边界）。

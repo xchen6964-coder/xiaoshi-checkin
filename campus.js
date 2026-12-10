@@ -87,6 +87,19 @@
       confirm_stale: '账号、关系或团队资料在核对后发生了变化，请重新核对再确认',
       lookup_required: '请先核对账号，再确认授权'
     };
+    if (/invalid login credentials/i.test(msg)) return '账号或密码不对';
+    if (/user already registered/i.test(msg)) return '这个账号已经注册，请直接登录或重置密码';
+    if (/email not confirmed/i.test(msg)) return '账号还没有确认，请联系管理员';
+    if (/rate limit|too many requests/i.test(msg)) return '操作太频繁，请稍后再试';
+    const extra = {
+      login_taken: '账号已被占用，请换一个', login_format: '账号需 3–20 位小写字母或数字',
+      name_invalid: '姓名不合法', password_too_short: '密码至少 6 位',
+      admin_only: '只有系统管理员能批量建号'
+    };
+    for (const key of Object.keys(extra)) if (msg.includes(key)) return extra[key];
+    if (msg === 'invalid') return '账号或邀请码不对，请核对后重试';
+    if (msg === 'rate_limited') return '输错次数太多，请 15 分钟后再试';
+    if (msg === 'invite_required') return '请输入学员邀请码';
     for (const key of Object.keys(known)) if (msg.toLowerCase().includes(key)) return known[key];
     return msg;
   }
@@ -145,6 +158,13 @@
     if (result.error) throw result.error;
     return result.data && result.data.user ? result.data.user : null;
   }
+  // 账号统一转小写；不带 @ 的账号映射到内部邮箱，只给 Supabase Auth 用来识别，不收信。
+  function normalizeLogin(value) { return String(value || '').trim().toLowerCase(); }
+  function loginToEmail(login) {
+    const v = normalizeLogin(login);
+    return v.indexOf('@') >= 0 ? v : v + '@students.xiaoshi.local';
+  }
+  const LOGIN_RE = /^[a-z0-9][a-z0-9._-]{2,19}$/;
   function input(name, label, value, opts) {
     const o = opts || {};
     return `<div class="field ${o.full ? 'full' : ''}"><label for="${esc(name)}">${esc(label)}</label><input class="input" id="${esc(name)}" name="${esc(name)}" type="${esc(o.type || 'text')}" ${o.autocomplete ? `autocomplete="${esc(o.autocomplete)}"` : ''} value="${esc(value || '')}" ${o.required ? 'required' : ''} ${o.readonly ? 'readonly' : ''} ${o.placeholder ? `placeholder="${esc(o.placeholder)}"` : ''} ${o.min ? `min="${esc(o.min)}"` : ''} ${o.max ? `max="${esc(o.max)}"` : ''}></div>`;
@@ -167,6 +187,15 @@
     if (!user) return;
     const context = await rpc('campus_my_context', { p_date: today() });
     state.profile = context.profile || null;
+    state.mustChangePassword = false;
+    state.loginName = '';
+    if (state.profile) {
+      try {
+        const flags = await rpc('campus_my_flags');
+        state.mustChangePassword = Boolean(flags && flags.must_change_password);
+        state.loginName = (flags && flags.login_name) || '';
+      } catch (_) { /* 老库没有这个函数时不影响登录 */ }
+    }
     state.systemAdmin = Boolean(context.system_admin);
     state.memberships = (context.memberships || []).map((m) => ({ ...m, active: true }));
     state.teams = (context.teams || []).slice().sort((a, b) =>
@@ -202,24 +231,20 @@
     app.innerHTML = `<section class="auth-shell"><div class="auth-card"><div class="brand-row"><div class="brand"><span class="brand-icon">小</span><span>小事打卡<small class="brand-sub"> · 校园团队版</small></span></div><span class="pill">校园打卡</span></div><h1>${title}</h1><p class="auth-sub">${subtitle}</p>${content}</div></section>`;
   }
   function renderLogin() {
-    authFrame('登录', '使用邮箱和密码进入校园团队', `<form data-form="login">${input('email', '账号 / 邮箱', '', { type: 'email', autocomplete: 'username', required: true, placeholder: 'name@example.com' })}${passwordInput('password', '密码')}<div class="error">${esc(state.error)}</div>${primaryButton('登录', 'login', 'btn-block')}<div class="auth-links"><button class="btn-link" type="button" data-act="show-forgot">忘记密码</button><button class="btn-link" type="button" data-act="show-register">注册账号</button></div><p class="help" style="margin-top:20px">学生、老师和校园团队负责人使用管理员发放的邀请码注册。</p><div class="legacy-entry"><a class="btn-link" href="legacy.html">进入旧版小事打卡</a></div></form>`);
+    authFrame('登录', '用账号或邮箱进入校园团队', `<form data-form="login">${input('account', '账号 / 邮箱', state.lastAccount || '', { autocomplete: 'username', required: true, placeholder: '例如 zhangsan' })}${passwordInput('password', '密码')}<div class="error">${esc(state.error)}</div>${primaryButton('登录', 'login', 'btn-block')}<div class="auth-links"><button class="btn-link" type="button" data-act="show-forgot">忘记密码</button><button class="btn-link" type="button" data-act="show-register">注册账号</button></div><p class="help" style="margin-top:20px">学生、老师和校园团队负责人使用管理员发放的邀请码注册。老账号仍可填邮箱登录。</p><div class="legacy-entry"><a class="btn-link" href="legacy.html">进入旧版小事打卡</a></div></form>`);
   }
   function renderRegister() {
-    authFrame('创建账号', '填写姓名、邮箱和管理员发放的邀请码', `<form data-form="register">${input('full_name', '请输入姓名', '', { required: true, max: 80, placeholder: '真实姓名或常用姓名' })}${input('email', '输入邮箱', '', { type: 'email', autocomplete: 'email', required: true, placeholder: 'name@example.com' })}${passwordInput('password', '设置密码')}${passwordInput('confirm_password', '再次确认密码')} ${input('invite_code', '输入邀请码', '', { required: true, placeholder: '学生 / 教师 / 团队负责人邀请码' })}<div class="error">${esc(state.error)}</div>${primaryButton('注册并登录', 'register', 'btn-block')}<div class="auth-links"><span></span><button class="btn-link" type="button" data-act="show-login">返回登录</button></div><p class="help">教师邀请码会绑定对应校园团队；学生注册后再搜索团队代号。</p><p class="help auth-register-note">如果邀请码无效，邮箱账号仍可能已经创建。请返回登录，用同一邮箱和密码继续完成邀请码登记。</p></form>`);
+    authFrame('创建账号', '填姓名、自设账号，再填管理员给的邀请码', `<form data-form="register">${input('full_name', '姓名', '', { required: true, max: 80, placeholder: '真实姓名或常用姓名' })}${input('login', '账号', '', { autocomplete: 'username', required: true, placeholder: '3–20 位小写字母或数字，如 zhangsan' })}<p class="help" data-login-hint>账号用于登录，注册后不能修改</p>${passwordInput('password', '密码')}${passwordInput('confirm_password', '再次确认密码')}${input('invite_code', '邀请码', '', { required: true, placeholder: '学生 / 教师 / 团队负责人邀请码' })}<div class="error">${esc(state.error)}</div>${primaryButton('注册并登录', 'register', 'btn-block')}<div class="auth-links"><span></span><button class="btn-link" type="button" data-act="show-login">返回登录</button></div><p class="help">教师邀请码会绑定对应校园团队；学生注册后再搜索团队代号。</p><p class="help auth-register-note">忘记密码不用邮箱：用账号 + 学员邀请码就能重设。</p></form>`);
   }
   function renderForgot() {
-    if (!state.recoverySent) {
-      authFrame('找回密码', '验证码将发送到你的注册邮箱', `<form data-form="forgot-send">${input('email', '输入邮箱', state.recoveryEmail, { type: 'email', autocomplete: 'email', required: true, placeholder: 'name@example.com' })}<div class="error">${esc(state.error)}</div>${primaryButton('发送验证码', 'send-recovery', 'btn-block')}<div class="auth-links"><span></span><button class="btn-link" type="button" data-act="show-login">返回登录</button></div></form>`);
-      return;
-    }
-    authFrame('找回密码', '输入邮件里的验证码，并设置新密码', `<form data-form="forgot-verify">${input('email', '输入邮箱', state.recoveryEmail, { type: 'email', autocomplete: 'email', required: true, readonly: true })}<div class="field"><label for="recovery_token">验证码</label><div class="otp-wrap"><input class="input" id="recovery_token" name="token" inputmode="numeric" autocomplete="one-time-code" required placeholder="输入验证码"><button class="btn" type="button" data-act="resend-recovery">重新发送</button></div></div>${passwordInput('new_password', '输入新的密码')}${passwordInput('confirm_password', '再次确认密码')}<div class="error">${esc(state.error)}</div>${primaryButton('确认', 'verify-recovery', 'btn-block')}<div class="auth-links"><button class="btn-link" type="button" data-act="change-recovery-email">更换邮箱</button><button class="btn-link" type="button" data-act="show-login">返回登录</button></div></form>`);
+    authFrame('重置密码', '学员用账号 + 学员邀请码改密码', `<form data-form="reset-password">${input('login', '账号', '', { autocomplete: 'username', required: true, placeholder: '例如 zhangsan' })}${input('invite_code', '学员邀请码', '', { required: true, placeholder: '老师发的学生邀请码' })}${passwordInput('new_password', '新密码')}${passwordInput('confirm_password', '再次确认新密码')}<div class="error">${esc(state.error)}</div>${primaryButton('重设密码', 'reset-password', 'btn-block')}<div class="auth-links"><span></span><button class="btn-link" type="button" data-act="show-login">返回登录</button></div><p class="help">只有在用的学生邀请码能改密码；连续输错 5 次锁 15 分钟。教师与管理员请让维护人员在后台重置。</p></form>`);
   }
   function renderUnregistered() {
-    authFrame('完成校园版登记', '账号已创建，但尚未绑定校园角色。请使用管理员发放的邀请码完成登记。', `<form data-form="register-existing">${input('full_name', '姓名', state.pendingFullName || (state.session && state.session.user_metadata && state.session.user_metadata.full_name), { required: true, max: 80 })}${input('invite_code', '邀请码', '', { required: true, placeholder: '输入管理员发放的邀请码' })}<div class="error">${esc(state.error)}</div>${primaryButton('绑定校园身份', 'complete-registration', 'btn-block')}<p class="help auth-register-note">如果之前的邀请码无效，请使用这个邮箱和密码登录后继续；也可以直接在此输入新的有效邀请码。</p><div class="auth-links"><span></span><button class="btn-link" type="button" data-act="logout">退出登录</button></div></form>`);
+    authFrame('完成校园版登记', '账号已创建，但尚未绑定校园角色。请使用管理员发放的邀请码完成登记。', `<form data-form="register-existing">${input('full_name', '姓名', state.pendingFullName || (state.session && state.session.user_metadata && state.session.user_metadata.full_name), { required: true, max: 80 })}${input('invite_code', '邀请码', '', { required: true, placeholder: '输入管理员发放的邀请码' })}<div class="error">${esc(state.error)}</div>${primaryButton('绑定校园身份', 'complete-registration', 'btn-block')}<p class="help auth-register-note">如果之前的邀请码无效，请用这个账号和密码登录后继续；也可以直接在此输入新的有效邀请码。</p><div class="auth-links"><span></span><button class="btn-link" type="button" data-act="logout">退出登录</button></div></form>`);
   }
 
   function navItems() {
-    if (state.systemAdmin) return [['invites', '邀请码管理'], ['teams', '校园团队'], ['reports', '打卡统计']];
+    if (state.systemAdmin) return [['invites', '邀请码管理'], ['teams', '校园团队'], ['accounts', '批量建号'], ['reports', '打卡统计']];
     const role = state.profile && state.profile.account_type;
     if (role === 'student') return [['dashboard', '团队打卡'], ['join', '搜索加入'], ['photos', '打卡图片']];
     if (role === 'teacher') return [['dashboard', '团队总览'], ['classes', '班级打卡'], ['tasks', '任务管理'], ['teams', '我的团队'], ['reports', '统计导出']];
@@ -233,7 +258,7 @@
     const teamControl = showTeam ? `<select class="select team-select" data-act="change-team" aria-label="切换校园团队">${choices.map((t) => `<option value="${t.id}" ${state.team && t.id === state.team.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select>` : (state.team ? `<span class="pill">${esc(state.team.name)} · ${esc(state.team.team_code)}</span>` : '');
     const role = state.systemAdmin && !state.profile ? '系统管理员' : roleText(state.profile && state.profile.account_type);
     const nav = navItems().map(([id, text]) => `<button type="button" class="nav-item ${state.view === id ? 'active' : ''}" data-act="navigate" data-view="${id}">${text}</button>`).join('');
-    return `<div class="app-shell"><header class="topbar"><div class="brand"><span class="brand-icon">小</span><span>小事打卡<small class="brand-sub"> · 校园团队版</small></span></div><div class="topbar-actions">${teamControl}<div class="identity"><span class="avatar">${esc(String(name).slice(0, 1))}</span><span>${esc(name)} · ${esc(role)}</span></div><button class="btn btn-sm" type="button" data-act="logout">退出</button></div></header><div class="layout"><aside class="side-nav">${nav}</aside><section class="content">${body}</section></div><nav class="mobile-nav">${nav}</nav></div>`;
+    return `<div class="app-shell"><header class="topbar"><div class="brand"><span class="brand-icon">小</span><span>小事打卡<small class="brand-sub"> · 校园团队版</small></span></div><div class="topbar-actions">${teamControl}<div class="identity"><span class="avatar">${esc(String(name).slice(0, 1))}</span><span>${esc(name)} · ${esc(role)}</span></div><button class="btn btn-sm" type="button" data-act="open-password">改密码</button><button class="btn btn-sm" type="button" data-act="logout">退出</button></div></header><div class="layout"><aside class="side-nav">${nav}</aside><section class="content">${body}</section></div><nav class="mobile-nav">${nav}</nav></div>`;
   }
 
   async function render() {
@@ -248,6 +273,8 @@
     let body;
     try {
       if (state.systemAdmin && state.view === 'invites') body = await renderInvites();
+      else if (state.systemAdmin && state.view === 'accounts') body = await renderAccounts();
+      else if (state.view === 'password') body = renderPassword();
       else if (state.view === 'dashboard') body = await renderDashboard();
       else if (state.view === 'join') body = await renderJoin();
       else if (state.view === 'photos') body = await renderPhotos();
@@ -259,6 +286,9 @@
     } catch (error) {
       console.error('[campus render]', error);
       body = `<div class="card"><h2>读取失败</h2><p class="inline-error">${esc(errText(error))}</p><button class="btn" type="button" data-act="refresh">重试</button></div>`;
+    }
+    if (state.mustChangePassword && state.view !== 'password') {
+      body = `<div class="notice notice-warn" style="margin-bottom:12px">你还在用初始密码 123456，建议现在改成自己的。<button class="btn btn-sm" type="button" data-act="open-password" style="margin-left:8px">改密码</button></div>` + body;
     }
     app.innerHTML = appShell(body);
   }
@@ -395,6 +425,57 @@
     if (plan.scope === 'team') return '全团队';
     const c = ctx.classById[plan.class_id];
     return plan.scope === 'class' ? (c ? c.name : '班级') : (c ? c.name + ' · 指定学生' : '指定学生');
+  }
+
+  function renderPassword() {
+    const who = state.profile ? state.profile.display_name : '账号';
+    return `${pageHead('修改密码', `${who}${state.loginName ? ' · ' + state.loginName : ''}`)}<section class="card" style="max-width:520px"><form data-form="change-password">${passwordInput('current_password', '当前密码')}${passwordInput('new_password', '新密码')}${passwordInput('confirm_password', '再次确认新密码')}<div class="error">${esc(state.error)}</div><button class="btn btn-primary btn-block" type="submit" data-act="form-submit">保存新密码</button><p class="help" style="margin-top:10px">6 位以上。忘了密码就用「账号 + 学员邀请码」在登录页重设。</p></form></section>`;
+  }
+
+  // ---------- 批量建号 ----------
+  function loadPinyin() {
+    if (window.pinyinPro && window.pinyinPro.pinyin) return Promise.resolve(true);
+    if (!window.__pinyinLoading) {
+      window.__pinyinLoading = new Promise((resolve) => {
+        const s = document.createElement('script');
+        s.src = 'vendor/pinyin-pro.js?v=1';
+        s.onload = () => resolve(Boolean(window.pinyinPro && window.pinyinPro.pinyin));
+        s.onerror = () => resolve(false);
+        document.head.appendChild(s);
+      });
+    }
+    return window.__pinyinLoading;
+  }
+  function accountPrefix(name) {
+    try {
+      const arr = window.pinyinPro.pinyin(name, { pattern: 'first', toneType: 'none', type: 'array' });
+      return arr.join('').toLowerCase().replace(/[^a-z]/g, '').slice(0, 4);
+    } catch (_) { return ''; }
+  }
+  function pad3(n) { return String(n).padStart(3, '0'); }
+
+  function renderAccounts() {
+    const draft = state.accountsDraft || [];
+    const badge = (r) => {
+      if (r.status === 'done') return '<span class="pill">已创建</span>';
+      if (r.status === 'fail' || r.status === 'taken') return `<span class="pill pill-warn">${r.status === 'taken' ? '已占用' : '失败'}</span>`;
+      if (r.status === 'ok') return '<span class="pill">可创建</span>';
+      return '<span class="pill pill-muted">待检查</span>';
+    };
+    const rows = draft.map((r) => `<tr><td>${esc(r.name)}</td><td class="code">${esc(r.login)}</td><td>${badge(r)}</td><td>${esc(r.note || '')}</td></tr>`).join('');
+    return `${pageHead('批量建号', '输入学员姓名，自动生成账号，初始密码 123456', '<button class="btn" data-act="accounts-export">导出账号 CSV</button>')}
+      <div class="notice" style="margin-bottom:12px">账号规则：姓名每个字的首字母 + 三位序号（张三 → zs001，第二个张三 → zs002）。建完把账号发给学员，学员用学员邀请码自己改密码。</div>
+      <div class="grid-2">
+        <section class="card"><div class="card-head"><h2>学员姓名</h2><span class="pill">一行一个</span></div>
+          <textarea class="textarea" id="account-names" style="min-height:220px" placeholder="张三&#10;李思远&#10;王小明">${esc(state.accountsInput || '')}</textarea>
+          <div class="btn-row" style="margin-top:10px"><button class="btn" data-act="accounts-preview">生成账号预览</button><button class="btn btn-primary" data-act="accounts-create" ${draft.length && !state.accountsBusy ? '' : 'disabled'}>创建 ${draft.length} 个账号</button></div>
+          <p class="help">一次最多 50 个。重名自动顺延序号；预览时标黄说明这个账号已被占用，改名单后再试。</p>
+        </section>
+        <section class="card"><div class="card-head"><h2>预览与结果</h2><span class="pill pill-muted">${draft.length} 个</span></div>
+          <div class="table-wrap"><table class="table"><thead><tr><th>姓名</th><th>账号</th><th>状态</th><th>说明</th></tr></thead><tbody>${rows || '<tr><td colspan="4"><div class="empty">还没有预览。先在左边贴姓名，点「生成账号预览」。</div></td></tr>'}</tbody></table></div>
+          <p class="help">${esc(state.accountsProgress || '')}</p>
+        </section>
+      </div>`;
   }
 
   async function renderDashboard() {
@@ -770,12 +851,18 @@
     state.busy = true;
     try {
       if (type === 'login') {
-        const email = String(data.get('email') || '').trim().toLowerCase();
+        const account = normalizeLogin(data.get('account'));
         const password = String(data.get('password') || '');
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) throw new Error('请输入正确的邮箱地址');
-        const result = await cloud.auth.signInWithPassword({ email, password });
+        if (!account) throw new Error('请输入账号或邮箱');
+        if (account.indexOf('@') >= 0) {
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(account)) throw new Error('邮箱格式不正确');
+        } else if (!LOGIN_RE.test(account)) {
+          throw new Error('账号需 3–20 位：小写字母或数字开头，可含 . _ -');
+        }
+        state.lastAccount = account;
+        const result = await cloud.auth.signInWithPassword({ email: loginToEmail(account), password });
         if (result.error) throw result.error;
-        if (!result.data) throw new Error('登录后没有取得会话，请检查邮箱确认设置');
+        if (!result.data) throw new Error('登录后没有取得会话，请稍后重试');
         await resolveIdentity();
         state.view = !state.profile && !state.systemAdmin ? 'unregistered' : (state.systemAdmin && !state.profile ? 'invites' : 'dashboard');
         await render();
@@ -785,22 +872,26 @@
         if (!name || name.length > 80) throw new Error('姓名需填写且不能超过 80 个字');
         if (!code) throw new Error('请输入邀请码');
         if (type === 'register') {
-          const email = String(data.get('email') || '').trim().toLowerCase();
+          const login = normalizeLogin(data.get('login'));
           const password = String(data.get('password') || ''), confirm = String(data.get('confirm_password') || '');
-          if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) throw new Error('请输入正确的邮箱地址');
+          if (!LOGIN_RE.test(login)) throw new Error('账号需 3–20 位：小写字母或数字开头，可含 . _ -');
           if (password.length < 6) throw new Error('密码至少 6 位');
           if (password !== confirm) throw new Error('两次输入的密码不一致');
-          let result = await cloud.auth.signUp({ email, password });
+          const email = loginToEmail(login);
+          state.lastAccount = login;
+          let result = await cloud.auth.signUp({ email, password, options: { data: { full_name: name, login_name: login } } });
           if (result.error && !/already|registered/i.test(result.error.message || '')) throw result.error;
           let user = result.data && result.data.user;
           if (!user) {
             const retry = await cloud.auth.signInWithPassword({ email, password });
-            if (retry.error) throw new Error(/already|registered/i.test((result.error && result.error.message) || '') ? '这个邮箱已经注册，请登录或找回密码。' : '账号已创建，但还没有登录会话；请确认邮箱，随后再登录完成身份登记。');
+            if (retry.error) throw new Error(/already|registered/i.test((result.error && result.error.message) || '') ? '这个账号已经注册，请登录或重置密码。' : '账号已创建，但还没有登录会话，请返回登录后重试。');
             user = retry.data && retry.data.user;
           }
           if (!user) throw new Error('注册成功，但没有取得登录会话。请返回登录后再用邀请码完成校园登记。');
           try {
             await rpc('campus_register_with_invite', { p_code: code, p_full_name: name });
+            try { await rpc('campus_set_login_name', { p_login: login }); }
+            catch (nameError) { notify('账号名没写进去（' + errText(nameError) + '），请联系管理员补登记', 7000); }
             await resolveIdentity();
             state.pendingFullName = '';
             state.view = state.systemAdmin && !state.profile ? 'invites' : 'dashboard';
@@ -826,34 +917,59 @@
             state.team = null;
             state.view = 'unregistered';
             await render();
-            notify(`账号已创建，但邀请码登记未完成（${errText(registrationError)}）。请用该邮箱和密码登录后继续邀请码注册，或直接在此输入有效邀请码。`, 7000);
+            notify(`账号已创建，但邀请码登记未完成（${errText(registrationError)}）。请用该账号和密码登录后继续邀请码注册，或直接在此输入有效邀请码。`, 7000);
             return;
           }
         }
         const reg = await rpc('campus_register_with_invite', { p_code: code, p_full_name: name });
+        if (state.lastAccount && LOGIN_RE.test(state.lastAccount)) {
+          try { await rpc('campus_set_login_name', { p_login: state.lastAccount }); } catch (_) { /* 账号名已被占用时保留邮箱登录 */ }
+        }
         await resolveIdentity();
         state.pendingFullName = '';
         state.view = state.profile ? 'dashboard' : 'invites';
         await render();
         notify(reg && reg.team_id ? '已登记并绑定教师团队' : '校园身份已登记');
-      } else if (type === 'forgot-send') {
-        const email = String(data.get('email') || '').trim().toLowerCase();
-        if (!email) throw new Error('请输入注册邮箱');
-        const result = await cloud.auth.resetPasswordForEmail(email);
-        if (result.error) throw result.error;
-        state.recoveryEmail = email; state.recoverySent = true; state.view = 'forgot'; await render(); notify('验证码邮件已发送，请检查邮箱');
-      } else if (type === 'forgot-verify') {
-        const email = String(data.get('email') || '').trim().toLowerCase();
-        const token = String(data.get('token') || '').trim();
+      } else if (type === 'reset-password') {
+        const login = normalizeLogin(data.get('login'));
+        const code = String(data.get('invite_code') || '').trim().toUpperCase();
         const password = String(data.get('new_password') || ''), confirm = String(data.get('confirm_password') || '');
-        if (!token) throw new Error('请输入邮箱验证码');
+        if (!LOGIN_RE.test(login)) throw new Error('账号需 3–20 位：小写字母或数字开头，可含 . _ -');
+        if (!code) throw new Error('请输入学员邀请码');
         if (password.length < 6) throw new Error('新密码至少 6 位');
         if (password !== confirm) throw new Error('两次输入的新密码不一致');
-        const verified = await cloud.auth.verifyOtp({ email, token });
-        if (verified.error) throw verified.error;
-        const updated = await cloud.auth.updateUser({ password });
+        const res = await rpc('campus_reset_password_with_invite', { p_login: login, p_invite: code, p_new_password: password }).catch((error) => ({ error: String((error && error.message) || error) }));
+        if (res && res.error) {
+          const map = {
+            login_format: '账号格式不正确（3–20 位小写字母或数字）',
+            password_too_short: '新密码至少 6 位',
+            invite_required: '请输入学员邀请码',
+            rate_limited: '输错次数太多，请 15 分钟后再试',
+            invalid: '账号或邀请码不对，请核对后重试'
+          };
+          throw new Error(map[res.error] || '改密失败，请稍后再试');
+        }
+        state.lastAccount = login;
+        state.view = 'login';
+        state.error = '';
+        await render();
+        notify('密码已重设，请用新密码登录');
+      } else if (type === 'change-password') {
+        const current = String(data.get('current_password') || '');
+        const pw = String(data.get('new_password') || ''), confirm = String(data.get('confirm_password') || '');
+        if (!current) throw new Error('请输入当前密码');
+        if (pw.length < 6) throw new Error('新密码至少 6 位');
+        if (pw !== confirm) throw new Error('两次输入的新密码不一致');
+        const email = (state.session && state.session.email) || '';
+        const check = await cloud.auth.signInWithPassword({ email, password: current });
+        if (check.error) throw new Error('当前密码不对');
+        const updated = await cloud.auth.updateUser({ password: pw });
         if (updated.error) throw updated.error;
-        await cloud.auth.signOut(); state.session = null; state.recoverySent = false; state.recoveryEmail = ''; state.view = 'login'; await render(); notify('密码已更新，请使用新密码登录');
+        try { await rpc('campus_clear_must_change'); } catch (_) { /* 老库没有该函数时忽略 */ }
+        state.mustChangePassword = false;
+        state.view = 'dashboard';
+        await render();
+        notify('密码已更新');
       } else if (type === 'create-team') {
         const result = await rpc('campus_create_team', { p_name: String(data.get('team_name') || '').trim() });
         await resolveIdentity(); state.view = 'dashboard'; await render(); notify('校园团队已创建，团队代号：' + result.team_code, 6000);
@@ -1056,11 +1172,65 @@
     try {
       if (action === 'show-login') { state.error = ''; state.view = 'login'; await render(); }
       else if (action === 'show-register') { state.error = ''; state.view = 'register'; await render(); }
-      else if (action === 'show-forgot') { state.error = ''; state.recoveryEmail = ''; state.recoverySent = false; state.view = 'forgot'; await render(); }
-      else if (action === 'change-recovery-email') { state.error = ''; state.recoverySent = false; state.view = 'forgot'; await render(); }
-      else if (action === 'resend-recovery') {
-        if (!state.recoveryEmail) throw new Error('请先填写邮箱');
-        const result = await cloud.auth.resetPasswordForEmail(state.recoveryEmail); if (result.error) throw result.error; notify('验证码已重新发送');
+      else if (action === 'show-forgot') { state.error = ''; state.view = 'forgot'; await render(); }
+      else if (action === 'open-password') { state.error = ''; state.view = 'password'; await render(); }
+      else if (action === 'accounts-preview') {
+        const box = document.querySelector('#account-names');
+        const names = String(box ? box.value : '').split('\n').map((s) => s.trim()).filter(Boolean);
+        if (!names.length) throw new Error('先在左边输入学员姓名，一行一个');
+        if (names.length > 50) throw new Error('一次最多 50 个姓名');
+        if (!(await loadPinyin())) throw new Error('拼音组件没加载成功，请刷新后重试');
+        state.accountsInput = names.join('\n');
+        const used = new Map();
+        const draft = [];
+        for (const name of names) {
+          const prefix = accountPrefix(name) || 'xs';
+          let seq = (used.get(prefix) || 0) + 1;
+          let login = prefix + pad3(seq);
+          let guard = 0;
+          while (guard < 60) {
+            const res = await rpc('campus_login_available', { p_login: login });
+            if (res && res.available) break;
+            seq += 1; login = prefix + pad3(seq); guard += 1;
+          }
+          used.set(prefix, seq);
+          draft.push({ name, login, status: guard >= 60 ? 'taken' : 'ok', note: guard >= 60 ? '同前缀连续 60 个都被占用' : '' });
+        }
+        state.accountsDraft = draft;
+        state.accountsProgress = '';
+        state.view = 'accounts';
+        await render();
+        notify(`已生成 ${draft.length} 个账号预览`);
+      } else if (action === 'accounts-create') {
+        const draft = state.accountsDraft || [];
+        if (!draft.length) throw new Error('先点「生成账号预览」');
+        if (state.accountsBusy) return;
+        state.accountsBusy = true;
+        let done = 0, failed = 0, i = 0;
+        for (const row of draft) {
+          i += 1;
+          if (row.status === 'done') { done += 1; continue; }
+          state.accountsProgress = `正在创建 ${i} / ${draft.length}：${row.name}（${row.login}）`;
+          await render();
+          try {
+            const res = await rpc('campus_admin_create_student', { p_name: row.name, p_login: row.login, p_password: '123456' }).catch((error) => ({ error: String((error && error.message) || error) }));
+            if (res && res.ok) { row.status = 'done'; row.note = '初始密码 123456'; done += 1; }
+            else {
+              row.status = 'fail';
+              row.note = ({ login_taken: '账号已被占用', login_format: '账号格式不对', name_invalid: '姓名不合法', password_too_short: '初始密码太短', admin_only: '没有管理员权限' })[res && res.error] || (res && res.error) || '未知错误';
+              failed += 1;
+            }
+          } catch (error) { row.status = 'fail'; row.note = errText(error); failed += 1; }
+        }
+        state.accountsBusy = false;
+        state.accountsProgress = `完成：成功 ${done} 个，失败 ${failed} 个。成功的账号可导出 CSV 发给学员。`;
+        await render();
+        notify(`批量建号结束：成功 ${done}，失败 ${failed}`, 7000);
+      } else if (action === 'accounts-export') {
+        const rows = (state.accountsDraft || []).filter((r) => r.status === 'done');
+        if (!rows.length) throw new Error('还没有创建成功的账号');
+        downloadCsv('校园账号-' + today().replace(/-/g, '') + '.csv', [['姓名', '账号', '初始密码'], ...rows.map((r) => [r.name, r.login, '123456'])]);
+        notify(`已导出 ${rows.length} 个账号`);
       } else if (action === 'logout') {
         const res = await cloud.auth.signOut(); if (res && res.error) throw res.error;
         state.session = null; state.profile = null; state.systemAdmin = false; state.studentFilter = ''; state.view = 'login'; await render();

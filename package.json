@@ -3,7 +3,7 @@
   "private": true,
   "description": "仅供本地测试：站点本身没有构建步骤。npm i 后可跑旧版与校园版 SQL 验证，以及 tests/adapter-test.html 和 tests/campus-auth-adapter-test.html",
   "scripts": {
-    "test:sql": "node sql/verify.mjs && node sql/verify-rls.mjs && node sql/verify-fn.mjs && node sql/verify-campus.mjs",
+    "test:sql": "node sql/verify.mjs && node sql/verify-rls.mjs && node sql/verify-fn.mjs && node sql/verify-campus.mjs && node sql/verify-campus-accounts.mjs",
     "test:history": "node sql/verify-campus-history.mjs && node tests/campus-history-run.mjs"
   },
   "devDependencies": {
