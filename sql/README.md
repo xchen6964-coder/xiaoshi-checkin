@@ -58,6 +58,7 @@ node tests/campus-admin-run.mjs    # 35 项：真实 campus.js 页面 + 假后�
 | 12 | `12-campus-history.sql` | 历史统计正式实现：任务生效版本、成员日周期、精确基线、任务板与报表 RPC |
 | 13 | `13-campus-admin-teams.sql` | 管理员新建团队（负责人可为空）、按完整邮箱精确查账号、授权负责人、身份/成员周期次日生效（**本轮只本地验证，未线上执行**） |
 | 14 | `14-campus-accounts.sql` | 账号登录改造：`login_name`、管理员批量建号（直接写 `auth.users`，初始密码 123456）、学员用学生邀请码改密码、初始密码提示 |
+| 15 | `15-campus-batch-roles.sql` | 批量建号支持教师/负责人：`campus_admin_create_account`（按角色绑团队）+ `campus_admin_team_overview`（全部团队与人数） |
 
 首次开通时，部署维护人需把已登录的系统管理员 Auth UID 手动加入受保护的管理员表；不要给前端 service key：
 
@@ -97,3 +98,17 @@ on conflict (auth_uid) do nothing;
 回退：不删历史数据；把测试账号在 `campus_profiles` 置 `active=false` 即可停用，`login_name` 可置空回到邮箱登录。
 
 本地测试：`node sql/verify-campus-accounts.mjs`（15 项，含假 auth 表、bcrypt 校验、限速与权限边界）。
+
+### 15 号脚本（批量建号支持教师与负责人）
+
+`15` 在 `14` 之后执行，可重复跑。新增两个函数：
+
+1. `campus_admin_team_overview()`：一次返回全部团队、代号、是否隐藏、负责人名单、学生数、教师数、当前生效负责人数。管理员页面用它替代顶栏的单团队下拉。
+2. `campus_admin_create_account(p_name, p_login, p_password, p_role, p_team_id)`：按角色建号。
+   - `student`：不绑团队，与 14 一致。
+   - `teacher`：必须传团队，建号即写 `campus_team_members(role='teacher')`，立即生效。
+   - `team_leader`：必须传一个当前没有负责人的在用团队，写成员行并把 `campus_teams.leader_profile_id` 指向新档案，成员生效日为上海时间次日。
+
+负责人只能建在空团队上，是为了避开「一个团队多负责人 + 次日生效」的既有规则冲突；要给已有负责人的团队加人，仍走「校园团队」页的授权流程。
+
+本地测试：`node sql/verify-campus-batch-roles.mjs`（9 项：总览人数、教师入队、负责人空队与有负责人两个分支、学生不绑团队、权限与角色校验）。

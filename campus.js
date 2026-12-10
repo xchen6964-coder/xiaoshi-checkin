@@ -254,7 +254,8 @@
   function appShell(body) {
     const name = state.profile ? state.profile.display_name : (state.session && state.session.email) || '管理员';
     const choices = state.teams || [];
-    const showTeam = state.systemAdmin ? choices.length > 0 : choices.length > 1;
+    // 管理员只在「打卡统计」需要单团队视角；批量建号、邀请码、团队管理页一律看全量。
+    const showTeam = state.systemAdmin ? (state.view === 'reports' && choices.length > 0) : choices.length > 1;
     const teamControl = showTeam ? `<select class="select team-select" data-act="change-team" aria-label="切换校园团队">${choices.map((t) => `<option value="${t.id}" ${state.team && t.id === state.team.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select>` : (state.team ? `<span class="pill">${esc(state.team.name)} · ${esc(state.team.team_code)}</span>` : '');
     const role = state.systemAdmin && !state.profile ? '系统管理员' : roleText(state.profile && state.profile.account_type);
     const nav = navItems().map(([id, text]) => `<button type="button" class="nav-item ${state.view === id ? 'active' : ''}" data-act="navigate" data-view="${id}">${text}</button>`).join('');
@@ -273,7 +274,7 @@
     let body;
     try {
       if (state.systemAdmin && state.view === 'invites') body = await renderInvites();
-      else if (state.systemAdmin && state.view === 'accounts') body = await renderAccounts();
+      else if (state.systemAdmin && state.view === 'accounts') { await loadTeamOverview(); body = renderAccounts(); }
       else if (state.view === 'password') body = renderPassword();
       else if (state.view === 'dashboard') body = await renderDashboard();
       else if (state.view === 'join') body = await renderJoin();
@@ -472,25 +473,56 @@
   }
   function pad3(n) { return String(n).padStart(3, '0'); }
 
+  async function loadTeamOverview() {
+    if (state.accountsTeams) return;
+    try { state.accountsTeams = await rpc('campus_admin_team_overview'); }
+    catch (error) { state.accountsTeams = []; state.accountsTeamError = errText(error); }
+  }
+  function roleLabel(role) { return ({ student: '学生', teacher: '教师', team_leader: '团队负责人' })[role] || role; }
+
   function renderAccounts() {
     const draft = state.accountsDraft || [];
+    const role = state.accountsRole || 'student';
+    const teams = state.accountsTeams || [];
+    const needsTeam = role !== 'student';
+    const pickable = teams.filter((t) => !t.hidden && (role !== 'team_leader' || !t.current_leader_count));
     const badge = (r) => {
       if (r.status === 'done') return '<span class="pill">已创建</span>';
       if (r.status === 'fail' || r.status === 'taken') return `<span class="pill pill-warn">${r.status === 'taken' ? '已占用' : '失败'}</span>`;
       if (r.status === 'ok') return '<span class="pill">可创建</span>';
       return '<span class="pill pill-muted">待检查</span>';
     };
-    const rows = draft.map((r) => `<tr><td>${esc(r.name)}</td><td class="code">${esc(r.login)}</td><td>${badge(r)}</td><td>${esc(r.note || '')}</td></tr>`).join('');
-    return `${pageHead('批量建号', '输入学员姓名，自动生成账号，初始密码 123456', '<button class="btn" data-act="accounts-export">导出账号 CSV</button>')}
-      <div class="notice" style="margin-bottom:12px">账号规则：姓名每个字的首字母 + 三位序号（张三 → zs001，第二个张三 → zs002）。建完把账号发给学员，学员用学员邀请码自己改密码。</div>
+    const overview = teams.length ? `<section class="card" style="margin-bottom:12px"><div class="card-head"><h2>全部校园团队</h2><span class="pill pill-muted">${teams.length} 个</span></div>
+      <div class="table-wrap"><table class="table"><thead><tr><th>团队</th><th>代号</th><th>负责人</th><th class="right">学生</th><th class="right">教师</th><th>状态</th></tr></thead><tbody>
+      ${teams.map((t) => `<tr><td>${esc(t.name)}</td><td class="code">${esc(t.team_code)}</td><td>${t.leader_names && t.leader_names.length ? esc(t.leader_names.join('、')) : '<span class="pill pill-warn">待指定负责人</span>'}</td><td class="right">${t.student_count}</td><td class="right">${t.teacher_count}</td><td>${t.hidden ? '已隐藏' : '在用'}</td></tr>`).join('')}
+      </tbody></table></div>${state.accountsTeamError ? `<p class="inline-error">团队总览读取失败：${esc(state.accountsTeamError)}</p>` : ''}</section>` : '';
+
+    const roles = ['student', 'teacher', 'team_leader'].map((r) => `<button type="button" class="btn ${role === r ? 'btn-primary' : ''}" data-act="accounts-role" data-role="${r}">${roleLabel(r)}</button>`).join('');
+    const teamCell = (r, i) => {
+      if (!needsTeam) return '';
+      const opts = pickable.map((t) => `<option value="${t.id}" ${r.teamId === t.id ? 'selected' : ''}>${esc(t.name)}（${esc(t.team_code)}）</option>`).join('');
+      return `<td><select class="select" data-act="accounts-team" data-idx="${i}" ${pickable.length ? '' : 'disabled'}><option value="">选择团队</option>${opts}</select></td>`;
+    };
+    const head = needsTeam ? '<tr><th>姓名</th><th>账号</th><th>团队</th><th>状态</th><th>说明</th></tr>' : '<tr><th>姓名</th><th>账号</th><th>状态</th><th>说明</th></tr>';
+    const rows = draft.map((r, i) => `<tr><td>${esc(r.name)}</td><td class="code">${esc(r.login)}</td>${teamCell(r, i)}<td>${badge(r)}</td><td>${esc(r.note || '')}</td></tr>`).join('');
+    const emptySpan = needsTeam ? 5 : 4;
+    const rule = role === 'student'
+      ? '学生不绑团队：建完可自己用团队代号搜索加入，或由负责人拉进班级。'
+      : role === 'teacher'
+        ? '教师必须选团队，建号立即入队；一个老师可以同时属于多个团队。'
+        : '负责人只能建在「目前没有负责人」的团队上，按现有规则次日 00:00 生效。';
+    return `${pageHead('批量建号', '按角色建号：学生不绑团队，教师与负责人按行选团队', '<button class="btn" data-act="accounts-export">导出账号 CSV</button>')}
+      <div class="notice" style="margin-bottom:12px">账号规则：姓名每个字的首字母 + 三位序号（张三 → zs001）。初始密码 123456。${esc(rule)}</div>
+      ${overview}
       <div class="grid-2">
-        <section class="card"><div class="card-head"><h2>学员姓名</h2><span class="pill">一行一个</span></div>
-          <textarea class="textarea" id="account-names" style="min-height:220px" placeholder="张三&#10;李思远&#10;王小明">${esc(state.accountsInput || '')}</textarea>
-          <div class="btn-row" style="margin-top:10px"><button class="btn" data-act="accounts-preview">生成账号预览</button><button class="btn btn-primary" data-act="accounts-create" ${draft.length && !state.accountsBusy ? '' : 'disabled'}>创建 ${draft.length} 个账号</button></div>
-          <p class="help">一次最多 50 个。重名自动顺延序号；预览时标黄说明这个账号已被占用，改名单后再试。</p>
+        <section class="card"><div class="card-head"><h2>姓名与角色</h2><span class="pill">一行一个</span></div>
+          <div class="btn-row" style="margin-bottom:10px">${roles}</div>
+          <textarea class="textarea" id="account-names" style="min-height:200px" placeholder="张三&#10;李思远&#10;王小明">${esc(state.accountsInput || '')}</textarea>
+          <div class="btn-row" style="margin-top:10px"><button class="btn" data-act="accounts-preview">生成账号预览</button><button class="btn btn-primary" data-act="accounts-create" ${draft.length && !state.accountsBusy && (!needsTeam || pickable.length) ? '' : 'disabled'}>创建 ${draft.length} 个账号</button></div>
+          <p class="help">一次最多 50 个。重名自动顺延序号；标记「已占用」说明账号已被用过，改名后再试。${needsTeam && !pickable.length ? ' 当前没有可选团队：教师需先建团队，负责人需先把已有负责人移出。' : ''}</p>
         </section>
-        <section class="card"><div class="card-head"><h2>预览与结果</h2><span class="pill pill-muted">${draft.length} 个</span></div>
-          <div class="table-wrap"><table class="table"><thead><tr><th>姓名</th><th>账号</th><th>状态</th><th>说明</th></tr></thead><tbody>${rows || '<tr><td colspan="4"><div class="empty">还没有预览。先在左边贴姓名，点「生成账号预览」。</div></td></tr>'}</tbody></table></div>
+        <section class="card"><div class="card-head"><h2>预览与结果</h2><span class="pill pill-muted">${draft.length} 个 · ${roleLabel(role)}</span></div>
+          <div class="table-wrap"><table class="table"><thead>${head}</thead><tbody>${rows || `<tr><td colspan="${emptySpan}"><div class="empty">还没有预览。先在左边贴姓名，点「生成账号预览」。</div></td></tr>`}</tbody></table></div>
           <p class="help">${esc(state.accountsProgress || '')}</p>
         </section>
       </div>`;
@@ -1192,12 +1224,27 @@
       else if (action === 'show-register') { state.error = ''; state.view = 'register'; await render(); }
       else if (action === 'show-forgot') { state.error = ''; state.view = 'forgot'; await render(); }
       else if (action === 'open-password') { state.error = ''; state.view = 'password'; await render(); }
-      else if (action === 'accounts-preview') {
+      else if (action === 'accounts-role') {
+        const role = button.dataset.role || 'student';
+        if (role === (state.accountsRole || 'student')) return;
+        state.accountsRole = role;
+        state.accountsDraft = [];
+        state.accountsProgress = '';
+        state.view = 'accounts';
+        await loadTeamOverview();
+        await render();
+      } else if (action === 'accounts-preview') {
         const box = document.querySelector('#account-names');
         const names = String(box ? box.value : '').split('\n').map((s) => s.trim()).filter(Boolean);
-        if (!names.length) throw new Error('先在左边输入学员姓名，一行一个');
+        if (!names.length) throw new Error('先在左边输入姓名，一行一个');
         if (names.length > 50) throw new Error('一次最多 50 个姓名');
         if (!(await loadPinyin())) throw new Error('拼音组件没加载成功，请刷新后重试');
+        const role = state.accountsRole || 'student';
+        const needsTeam = role !== 'student';
+        await loadTeamOverview();
+        const teams = state.accountsTeams || [];
+        const pickable = teams.filter((t) => !t.hidden && (role !== 'team_leader' || !t.current_leader_count));
+        if (needsTeam && !pickable.length) throw new Error(role === 'team_leader' ? '没有可选团队：现有团队都已有负责人' : '没有可选团队，请先新建校园团队');
         state.accountsInput = names.join('\n');
         const used = new Map();
         const draft = [];
@@ -1212,17 +1259,24 @@
             seq += 1; login = prefix + pad3(seq); guard += 1;
           }
           used.set(prefix, seq);
-          draft.push({ name, login, status: guard >= 60 ? 'taken' : 'ok', note: guard >= 60 ? '同前缀连续 60 个都被占用' : '' });
+          draft.push({
+            name, login, role,
+            teamId: needsTeam ? pickable[0].id : '',
+            status: guard >= 60 ? 'taken' : 'ok',
+            note: guard >= 60 ? '同前缀连续 60 个都被占用' : ''
+          });
         }
         state.accountsDraft = draft;
         state.accountsProgress = '';
         state.view = 'accounts';
         await render();
-        notify(`已生成 ${draft.length} 个账号预览`);
+        notify(`已生成 ${draft.length} 个${roleLabel(role)}账号预览`);
       } else if (action === 'accounts-create') {
         const draft = state.accountsDraft || [];
         if (!draft.length) throw new Error('先点「生成账号预览」');
         if (state.accountsBusy) return;
+        const role = state.accountsRole || 'student';
+        if (role !== 'student' && draft.some((r) => !r.teamId)) throw new Error('有账号还没选团队');
         state.accountsBusy = true;
         let done = 0, failed = 0, i = 0;
         for (const row of draft) {
@@ -1231,23 +1285,41 @@
           state.accountsProgress = `正在创建 ${i} / ${draft.length}：${row.name}（${row.login}）`;
           await render();
           try {
-            const res = await rpc('campus_admin_create_student', { p_name: row.name, p_login: row.login, p_password: '123456' }).catch((error) => ({ error: String((error && error.message) || error) }));
-            if (res && res.ok) { row.status = 'done'; row.note = '初始密码 123456'; done += 1; }
-            else {
+            const res = await rpc('campus_admin_create_account', {
+              p_name: row.name, p_login: row.login, p_password: '123456',
+              p_role: role, p_team_id: role === 'student' ? null : row.teamId
+            }).catch((error) => ({ error: String((error && error.message) || error) }));
+            if (res && res.ok) {
+              row.status = 'done';
+              row.note = res.effective_on ? `${res.team_name || ''} · ${res.effective_on} 生效` : '初始密码 123456';
+              done += 1;
+            } else {
               row.status = 'fail';
-              row.note = ({ login_taken: '账号已被占用', login_format: '账号格式不对', name_invalid: '姓名不合法', password_too_short: '初始密码太短', admin_only: '没有管理员权限' })[res && res.error] || (res && res.error) || '未知错误';
+              row.note = ({
+                login_taken: '账号已被占用', login_format: '账号格式不对', name_invalid: '姓名不合法',
+                password_too_short: '初始密码太短', admin_only: '没有管理员权限', role_invalid: '角色不合法',
+                team_required: '需要选择团队', team_not_found: '团队不存在', team_hidden: '团队已隐藏',
+                team_has_leader: '该团队已有负责人'
+              })[res && res.error] || (res && res.error) || '未知错误';
               failed += 1;
             }
           } catch (error) { row.status = 'fail'; row.note = errText(error); failed += 1; }
         }
         state.accountsBusy = false;
-        state.accountsProgress = `完成：成功 ${done} 个，失败 ${failed} 个。成功的账号可导出 CSV 发给学员。`;
+        state.accountsProgress = `完成：成功 ${done} 个，失败 ${failed} 个。成功的账号可导出 CSV 发出去。`;
+        state.accountsTeams = null;
+        await loadTeamOverview();
         await render();
         notify(`批量建号结束：成功 ${done}，失败 ${failed}`, 7000);
       } else if (action === 'accounts-export') {
         const rows = (state.accountsDraft || []).filter((r) => r.status === 'done');
         if (!rows.length) throw new Error('还没有创建成功的账号');
-        downloadCsv('校园账号-' + today().replace(/-/g, '') + '.csv', [['姓名', '账号', '初始密码'], ...rows.map((r) => [r.name, r.login, '123456'])]);
+        const teams = state.accountsTeams || [];
+        const teamName = (id) => { const t = teams.find((x) => x.id === id); return t ? t.name : ''; };
+        downloadCsv('校园账号-' + today().replace(/-/g, '') + '.csv', [
+          ['姓名', '账号', '初始密码', '角色', '团队'],
+          ...rows.map((r) => [r.name, r.login, '123456', roleLabel(r.role || 'student'), teamName(r.teamId)])
+        ]);
         notify(`已导出 ${rows.length} 个账号`);
       } else if (action === 'logout') {
         const res = await cloud.auth.signOut(); if (res && res.error) throw res.error;
@@ -1396,6 +1468,11 @@
       state.adminTeamId = target.value;
       state.adminGrantError = '';
       adminClearPendingDom();
+    } else if (target.matches('[data-act="accounts-team"]')) {
+      const idx = Number(target.dataset.idx);
+      const row = (state.accountsDraft || [])[idx];
+      if (row) { row.teamId = target.value || ''; row.note = ''; }
+      await render();
     } else if (target.matches('[data-act="change-team"]')) {
       if (await switchTeam(target.value)) await render();
     } else if (target.matches('[data-act="select-class"]')) {
