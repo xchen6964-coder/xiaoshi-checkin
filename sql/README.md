@@ -60,6 +60,7 @@ node tests/campus-admin-run.mjs    # 35 项：真实 campus.js 页面 + 假后�
 | 14 | `14-campus-accounts.sql` | 账号登录改造：`login_name`、管理员批量建号（直接写 `auth.users`，初始密码 123456）、学员用学生邀请码改密码、初始密码提示 |
 | 15 | `15-campus-batch-roles.sql` | 批量建号支持教师/负责人：`campus_admin_create_account`（按角色绑团队）+ `campus_admin_team_overview`（全部团队与人数） |
 | 16 | `16-campus-invite-teams.sql` | 教师邀请码一码多团队：`team_ids` 数组、`campus_issue_invite` 收数组、`campus_invite_public_info`、`campus_register_with_invite` 支持选团队 |
+| 17 | `17-campus-teacher-today.sql` | 批量建的教师当天可用：把触发器写的次日成员周期提前到今天（负责人仍次日） |
 
 首次开通时，部署维护人需把已登录的系统管理员 Auth UID 手动加入受保护的管理员表；不要给前端 service key：
 
