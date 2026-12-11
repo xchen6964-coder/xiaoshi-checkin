@@ -76,9 +76,9 @@
       team_name_invalid: '请输入 1–80 个字的校园团队名称',
       team_not_found: '没有找到这个校园团队',
       team_hidden: '这个校园团队已隐藏，不能再授权负责人',
-      account_not_found: '没有找到这个已注册邮箱账号，请确认邮箱完整且已注册',
+      account_not_found: '没有找到这个已注册账号，请确认账号正确且已注册',
       account_ambiguous: '这个邮箱对应多个账号，请先联系维护人员处理',
-      invalid_email: '请输入完整的注册邮箱',
+      invalid_email: '请输入已注册账号或邮箱',
       auth_disabled: '这个邮箱账号已停用，不能授权为负责人',
       email_unconfirmed: '这个邮箱账号还没有确认，暂不能授权',
       account_disabled: '这个校园账号已停用，不能授权',
@@ -87,7 +87,10 @@
       leader_account_transition: '这个账号正在转为负责人，不能同时加入其他团队',
       lookup_stale: '账号资料在核对后发生了变化，请重新核对再确认',
       confirm_stale: '账号、关系或团队资料在核对后发生了变化，请重新核对再确认',
-      lookup_required: '请先核对账号，再确认授权'
+      lookup_required: '请先核对账号，再确认授权',
+      invite_not_revoked: '请先撤销邀请码，再删除记录',
+      invite_not_found: '这条邀请码记录已经不存在',
+      team_code_capacity_exceeded: '3 位团队代号已用完，最多支持 999 个团队'
     };
     if (/invalid login credentials/i.test(msg)) return '账号或密码不对';
     if (/user already registered/i.test(msg)) return '这个账号已经注册，请直接登录或重置密码';
@@ -230,38 +233,24 @@
   }
 
   function authFrame(title, subtitle, content) {
-    app.innerHTML = `<section class="auth-shell"><div class="auth-card"><div class="brand-row"><div class="brand"><span class="brand-icon">小</span><span>小事打卡<small class="brand-sub"> · 校园团队版</small></span></div></div><h1>${title}</h1>${content}</div></section>`;
+    app.innerHTML = `<section class="auth-shell"><div class="auth-card"><div class="brand-row"><div class="brand"><span class="brand-icon">小</span><span>小事打卡${title === '登录' ? '' : '<small class="brand-sub"> · 校园团队版</small>'}</span></div></div><h1>${title}</h1>${content}</div></section>`;
   }
   function renderLogin() {
-    authFrame('登录', '用账号或邮箱进入校园团队', `<form data-form="login">${input('account', '账号 / 邮箱', state.lastAccount || '', { autocomplete: 'username', required: true, placeholder: '例如 zhangsan' })}${passwordInput('password', '密码')}<div class="error">${esc(state.error)}</div>${primaryButton('登录', 'login', 'btn-block')}<div class="auth-links"><button class="btn-link" type="button" data-act="show-forgot">忘记密码</button><button class="btn-link" type="button" data-act="show-register">注册账号</button></div><div class="legacy-entry"><a class="btn-link" href="legacy.html">进入旧版小事打卡</a></div></form>`);
+    authFrame('登录', '用账号或邮箱进入校园团队', `<form data-form="login">${input('account', '账号', state.lastAccount || '', { autocomplete: 'username', required: true })}${passwordInput('password', '密码')}<div class="error">${esc(state.error)}</div>${primaryButton('登录', 'login', 'btn-block')}<div class="auth-links"><button class="btn-link" type="button" data-act="show-forgot">忘记密码</button><button class="btn-link" type="button" data-act="show-register">注册账号</button></div></form>`);
   }
   function renderRegister() {
-    authFrame('创建账号', '填姓名、自设账号，再填管理员给的邀请码', `<form data-form="register">${input('full_name', '姓名', '', { required: true, max: 80, placeholder: '真实姓名或常用姓名' })}${input('login', '账号', '', { autocomplete: 'username', required: true, placeholder: '3–20 位小写字母或数字，如 zhangsan' })}<p class="help" data-login-hint>注册后不可修改</p>${passwordInput('password', '密码')}${passwordInput('confirm_password', '再次确认密码')}${input('invite_code', '邀请码', '', { required: true, placeholder: '学生 / 教师 / 团队负责人邀请码', act: 'invite-code' })}<div class="field" data-register-team hidden><label for="register_team">选择校园团队</label><select class="select" id="register_team" name="team_id"></select><p class="help" data-register-team-hint></p></div><div class="error">${esc(state.error)}</div>${primaryButton('注册并登录', 'register', 'btn-block')}<div class="auth-links"><span></span><button class="btn-link" type="button" data-act="show-login">返回登录</button></div></form>`);
+    authFrame('创建账号', '填姓名、自设账号，再填管理员给的邀请码', `<form data-form="register">${input('full_name', '姓名', '', { required: true, max: 80, placeholder: '真实姓名或常用姓名' })}${input('login', '账号', '', { autocomplete: 'username', required: true, placeholder: '3–20 位小写字母或数字，如 zhangsan' })}<p class="help" data-login-hint>注册后不可修改</p>${passwordInput('password', '密码')}${passwordInput('confirm_password', '再次确认密码')}${input('invite_code', '邀请码', '', { required: true, placeholder: '6 位数字', act: 'invite-code' })}<div class="error">${esc(state.error)}</div>${primaryButton('注册并登录', 'register', 'btn-block')}<div class="auth-links"><span></span><button class="btn-link" type="button" data-act="show-login">返回登录</button></div></form>`);
   }
   function renderForgot() {
     authFrame('重置密码', '学员用账号 + 学员邀请码改密码', `<form data-form="reset-password">${input('login', '账号', '', { autocomplete: 'username', required: true, placeholder: '例如 zhangsan' })}${input('invite_code', '学员邀请码', '', { required: true, placeholder: '老师发的学生邀请码' })}${passwordInput('new_password', '新密码')}${passwordInput('confirm_password', '再次确认新密码')}<div class="error">${esc(state.error)}</div>${primaryButton('重设密码', 'reset-password', 'btn-block')}<div class="auth-links"><span></span><button class="btn-link" type="button" data-act="show-login">返回登录</button></div><p class="help">教师和管理员请联系维护人员重置密码。</p></form>`);
   }
   async function lookupInvite(rawCode) {
-    const box = document.querySelector('[data-register-team]');
-    if (!box) return;
-    const sel = box.querySelector('select');
-    const hint = box.querySelector('[data-register-team-hint]');
     const code = String(rawCode || '').trim().toUpperCase();
     state.registerInvite = null;
-    if (code.length < 6) { box.hidden = true; return; }
+    if (code.length < 6) return;
     let info = null;
     try { info = await rpc('campus_invite_public_info', { p_code: code }); } catch (_) { info = null; }
-    if (!info || !info.valid || info.invite_type !== 'teacher' || !info.teams || !info.teams.length) {
-      box.hidden = true;
-      return;
-    }
-    state.registerInvite = info;
-    sel.innerHTML = info.teams.map((t) => `<option value="${t.id}">${esc(t.name)} · ${esc(t.team_code)}</option>`).join('');
-    sel.disabled = info.teams.length <= 1;
-    box.hidden = false;
-    if (hint) hint.textContent = info.teams.length > 1
-      ? `这个教师码可用于 ${info.teams.length} 个团队，请选一个加入。`
-      : `这个教师码只对应 ${info.teams[0].name}，注册后直接进入。`;
+    if (info && info.valid) state.registerInvite = info;
   }
 
   // 库里没装 SQL-16 时，注册函数还是 2 参数版本；这里自动退回，避免注册直接失败。
@@ -276,15 +265,21 @@
   }
 
   function renderUnregistered() {
-    authFrame('完成校园版登记', '账号已创建，但尚未绑定校园角色。请使用管理员发放的邀请码完成登记。', `<form data-form="register-existing">${input('full_name', '姓名', state.pendingFullName || (state.session && state.session.user_metadata && state.session.user_metadata.full_name), { required: true, max: 80 })}${input('invite_code', '邀请码', '', { required: true, placeholder: '输入管理员发放的邀请码', act: 'invite-code' })}<div class="field" data-register-team hidden><label for="register_team">选择校园团队</label><select class="select" id="register_team" name="team_id"></select><p class="help" data-register-team-hint></p></div><div class="error">${esc(state.error)}</div>${primaryButton('绑定校园身份', 'complete-registration', 'btn-block')}<p class="help auth-register-note">如果之前的邀请码无效，请用这个账号和密码登录后继续；也可以直接在此输入新的有效邀请码。</p><div class="auth-links"><span></span><button class="btn-link" type="button" data-act="logout">退出登录</button></div></form>`);
+    authFrame('完成校园版登记', '账号已创建，但尚未绑定校园角色。请使用管理员发放的邀请码完成登记。', `<form data-form="register-existing">${input('full_name', '姓名', state.pendingFullName || (state.session && state.session.user_metadata && state.session.user_metadata.full_name), { required: true, max: 80 })}${input('invite_code', '邀请码', '', { required: true, placeholder: '输入管理员发放的邀请码', act: 'invite-code' })}<div class="error">${esc(state.error)}</div>${primaryButton('绑定校园身份', 'complete-registration', 'btn-block')}<p class="help auth-register-note">如果之前的邀请码无效，请用这个账号和密码登录后继续；也可以直接在此输入新的有效邀请码。</p><div class="auth-links"><span></span><button class="btn-link" type="button" data-act="logout">退出登录</button></div></form>`);
   }
 
   function navItems() {
     if (state.systemAdmin) return [['invites', '邀请码管理'], ['teams', '校园团队'], ['accounts', '批量建号'], ['reports', '打卡统计']];
     const role = state.profile && state.profile.account_type;
-    if (role === 'student') return [['dashboard', '团队打卡'], ['join', '搜索加入'], ['photos', '打卡图片']];
+    if (role === 'student') return [['dashboard', '团队动态'], ['join', '搜索加入'], ['photos', '打卡']];
     if (role === 'teacher') return [['dashboard', '团队总览'], ['classes', '班级打卡'], ['tasks', '任务管理'], ['teams', '我的团队'], ['reports', '统计导出']];
     return [['dashboard', '团队打卡'], ['tasks', '布置任务'], ['teams', '团队设置'], ['reports', '统计导出']];
+  }
+  function mobileNavItems() {
+    const role = state.profile && state.profile.account_type;
+    if (role === 'student') return [['dashboard', '团队动态'], ['photos', '打卡'], ['join', '搜索加入']];
+    if (role === 'teacher') return [['classes', '班级打卡'], ['tasks', '任务管理'], ['teams', '校园团队'], ['reports', '统计']];
+    return navItems();
   }
   function roleText(role) { return ({ student: '学生', teacher: '老师', team_leader: '校园团队负责人' })[role] || (state.systemAdmin ? '系统管理员' : '校园成员'); }
   function navIcon(id) {
@@ -309,7 +304,8 @@
     const teamControl = showTeam ? `<select class="select team-select" data-act="change-team" aria-label="切换校园团队">${choices.map((t) => `<option value="${t.id}" ${state.team && t.id === state.team.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select>` : '';
     const role = state.systemAdmin && !state.profile ? '系统管理员' : roleText(state.profile && state.profile.account_type);
     const nav = navItems().map(([id, text]) => `<button type="button" class="nav-item ${state.view === id ? 'active' : ''}" data-act="navigate" data-view="${id}" ${state.view === id ? 'aria-current="page"' : ''}>${navIcon(id)}<span>${text}</span></button>`).join('');
-    return `<div class="app-shell"><header class="topbar"><div class="brand"><span class="brand-icon">小</span><span>小事打卡<small class="brand-sub"> · 校园团队版</small></span></div><div class="topbar-actions">${teamControl}<details class="account-menu"><summary aria-label="${esc(name)}，${esc(role)}，账号菜单"><span class="avatar">${esc(String(name).slice(0, 1))}</span><span class="account-name">${esc(name)}<span class="account-role">${esc(role)}</span></span></summary><div class="account-popover"><button class="btn" type="button" data-act="open-password">改密码</button><button class="btn" type="button" data-act="logout">退出登录</button></div></details></div></header><div class="layout"><aside class="side-nav" aria-label="主导航">${nav}</aside><section class="content">${body}</section></div><nav class="mobile-nav" aria-label="主导航">${nav}</nav></div>`;
+    const mobileNav = mobileNavItems().map(([id, text]) => `<button type="button" class="nav-item ${state.view === id ? 'active' : ''}" data-act="navigate" data-view="${id}" ${state.view === id ? 'aria-current="page"' : ''}>${navIcon(id)}<span>${text}</span></button>`).join('');
+    return `<div class="app-shell"><header class="topbar"><div class="brand"><span class="brand-icon">小</span><span>小事打卡<small class="brand-sub"> · 校园团队版</small></span></div><div class="topbar-actions">${teamControl}<details class="account-menu"><summary aria-label="${esc(name)}，${esc(role)}，账号菜单"><span class="avatar">${esc(String(name).slice(0, 1))}</span><span class="account-name">${esc(name)}<span class="account-role">${esc(role)}</span></span></summary><div class="account-popover"><button class="btn" type="button" data-act="open-password">改密码</button><button class="btn" type="button" data-act="logout">退出登录</button></div></details></div></header><div class="layout"><aside class="side-nav" aria-label="主导航">${nav}</aside><section class="content">${body}</section></div><nav class="mobile-nav" aria-label="主导航">${mobileNav}</nav></div>`;
   }
 
   async function render() {
@@ -522,7 +518,7 @@
       }
       if (/[a-zA-Z0-9]/.test(ch)) out += ch.toLowerCase();
     }
-    return out.slice(0, 4);
+    return out;
   }
   function accountPrefix(name) {
     return initialsOf(name);
@@ -563,17 +559,17 @@
       ${teams.map((t) => `<tr><td data-label="团队">${esc(t.name)}</td><td data-label="代号" class="code">${esc(t.team_code)}</td><td data-label="负责人">${t.leader_names && t.leader_names.length ? esc(t.leader_names.join('、')) : '<span class="pill pill-warn">待指定负责人</span>'}</td><td data-label="学生" class="right">${t.student_count}</td><td data-label="教师" class="right">${t.teacher_count}</td><td data-label="状态">${t.hidden ? '已隐藏' : '在用'}</td></tr>`).join('')}
       </tbody></table></div></details>` : '';
 
-    const roles = ['student', 'teacher', 'team_leader'].map((r) => `<button type="button" class="btn ${role === r ? 'btn-soft' : ''}" data-act="accounts-role" data-role="${r}" aria-pressed="${role === r}">${roleLabel(r)}</button>`).join('');
+    const roles = ['student', 'teacher', 'team_leader'].map((r) => `<button type="button" class="btn ${role === r ? 'btn-soft' : ''}" data-act="accounts-role" data-role="${r}" aria-pressed="${role === r}" ${state.accountsBusy ? 'disabled' : ''}>${roleLabel(r)}</button>`).join('');
     const teamCell = (r, i) => {
       if (!needsTeam) return '';
       const opts = pickable.map((t) => `<option value="${t.id}" ${r.teamId === t.id ? 'selected' : ''}>${esc(t.name)}（${esc(t.team_code)}）</option>`).join('');
-      return `<td data-label="团队"><select class="select" aria-label="${esc(r.name)}的团队" data-act="accounts-team" data-idx="${i}" ${pickable.length ? '' : 'disabled'}><option value="">选择团队</option>${opts}</select></td>`;
+      return `<td data-label="团队"><select class="select" aria-label="${esc(r.name)}的团队" data-act="accounts-team" data-idx="${i}" ${pickable.length && r.status !== 'done' && !state.accountsBusy ? '' : 'disabled'}><option value="">选择团队</option>${opts}</select></td>`;
     };
-    const head = needsTeam ? '<tr><th>姓名</th><th>账号</th><th>团队</th><th>状态</th><th>说明</th></tr>' : '<tr><th>姓名</th><th>账号</th><th>状态</th><th>说明</th></tr>';
-    const rows = draft.map((r, i) => `<tr><td data-label="姓名">${esc(r.name)}</td><td data-label="账号" class="code">${esc(r.login)}</td>${teamCell(r, i)}<td data-label="状态">${badge(r)}</td><td data-label="说明">${esc(r.note || '')}</td></tr>`).join('');
-    const emptySpan = needsTeam ? 5 : 4;
+    const head = needsTeam ? '<tr><th>姓名</th><th>账号</th><th>团队</th><th>状态</th><th>说明</th><th>操作</th></tr>' : '<tr><th>姓名</th><th>账号</th><th>状态</th><th>说明</th><th>操作</th></tr>';
+    const rows = draft.map((r, i) => `<tr><td data-label="姓名">${esc(r.name)}</td><td data-label="账号" class="code">${esc(r.login)}</td>${teamCell(r, i)}<td data-label="状态">${badge(r)}</td><td data-label="说明">${esc(r.note || '')}</td><td data-label="操作">${r.status !== 'done' ? `<button class="btn btn-sm btn-danger" data-act="accounts-remove" data-idx="${i}" ${state.accountsBusy ? 'disabled' : ''} aria-label="移除${esc(r.name)}的预览">移除</button>` : ''}</td></tr>`).join('');
+    const emptySpan = needsTeam ? 6 : 5;
     const rule = role === 'student'
-      ? '学生建号后凭团队代号加入团队。'
+      ? ''
       : role === 'teacher'
         ? '教师需逐行选择团队，建号当天可用。'
         : '负责人只能建在「目前没有负责人」的团队上，按现有规则次日 00:00 生效。';
@@ -583,12 +579,12 @@
         <section class="card"><div class="card-head"><h2>姓名与角色</h2><span class="pill pill-muted">最多 50 人</span></div>
           <div class="accounts-roles" role="group" aria-label="建号角色">${roles}</div>
           <textarea class="textarea accounts-input" id="account-names" aria-label="姓名，一行一个" rows="5" placeholder="一行一个姓名&#10;张三&#10;李思远">${esc(state.accountsInput || '')}</textarea>
-          <div class="accounts-controls"><button class="btn btn-primary btn-block" data-act="accounts-preview">生成预览</button></div>
-          <p class="accounts-rule">${esc(rule)}${needsTeam && !pickable.length ? ' 当前没有可选团队。' : ''}</p>
+          <div class="accounts-controls"><button class="btn btn-primary btn-block" data-act="accounts-preview" ${state.accountsBusy ? 'disabled' : ''}>生成预览</button></div>
+          ${rule ? `<p class="accounts-rule">${esc(rule)}${needsTeam && !pickable.length ? ' 当前没有可选团队。' : ''}</p>` : ''}
         </section>
-        <section class="card accounts-preview"><div class="card-head"><h2>账号预览</h2><span class="pill pill-muted">${draft.length} 人 · ${roleLabel(role)}</span></div>
+        <section class="card accounts-preview"><div class="card-head"><h2>账号预览</h2><span class="pill pill-muted">${draft.length} 人 · ${roleLabel(role)}</span>${draft.some((r) => r.status !== 'done') ? `<button class="btn btn-sm" data-act="accounts-clear-preview" ${state.accountsBusy ? 'disabled' : ''}>清空预览</button>` : ''}</div>
           <div class="table-wrap"><table class="table"><thead>${head}</thead><tbody>${rows || `<tr><td colspan="${emptySpan}"><div class="empty">输入姓名后生成预览</div></td></tr>`}</tbody></table></div>
-          ${draft.length ? `<p class="accounts-rule">账号为姓名首字母 + 三位序号，初始密码 123456。</p><button class="btn btn-primary btn-block" style="margin-top:12px" data-act="accounts-create" ${!state.accountsBusy && (!needsTeam || pickable.length) ? '' : 'disabled'}>创建 ${draft.length} 个账号</button>` : ''}
+          ${draft.some((r) => r.status !== 'done') ? `<p class="accounts-rule">账号为姓名首字母 + 三位序号，初始密码 123456。</p><button class="btn btn-primary btn-block" style="margin-top:12px" data-act="accounts-create" ${!state.accountsBusy && (!needsTeam || pickable.length) ? '' : 'disabled'}>创建 ${draft.filter((r) => r.status !== 'done').length} 个账号</button>` : ''}
           ${state.accountsProgress ? `<p role="status" class="accounts-rule">${esc(state.accountsProgress)}</p>` : ''}
         </section>
       </div>`;
@@ -611,14 +607,14 @@
       const cards = myItems.map((item) => {
         const plan = ctx.boardPlanById[item.task_plan_id] || ctx.planById[item.task_plan_id];
         const done = ctx.checkinByKey[`${item.id}:${state.profile.id}:${ctx.day}`];
-        return `<div class="task-item-row"><div><strong>${esc(item.title)}</strong><div class="task-meta">${esc(plan && plan.title)} · ${esc(timeLabel(item.deadline_time))} 截止 · 周${(item.weekdays || []).map((n) => WEEK[n - 1]).join('、')}</div></div>${done ? `<span class="pill ${done.state === 'late' ? 'pill-warn' : ''}">${done.state === 'late' ? '补交 ' + fmtDuration(done.late_seconds) : '已打卡'}</span>` : `<button class="btn btn-sm btn-primary" data-act="open-checkin" data-item="${item.id}">上传图片</button>`}</div>`;
+        return `<div class="task-item-row"><div><strong>${esc(item.title)}</strong><div class="task-meta-lines"><span>${esc(plan && plan.title)} · ${esc(timeLabel(item.deadline_time))} 截止</span><span>周${(item.weekdays || []).map((n) => WEEK[n - 1]).join('、')}</span></div></div>${done ? `<span class="pill ${done.state === 'late' ? 'pill-warn' : ''}">${done.state === 'late' ? '补交 ' + fmtDuration(done.late_seconds) : '已打卡'}</span>` : `<button class="btn btn-sm btn-primary" data-act="open-checkin" data-item="${item.id}">上传图片</button>`}</div>`;
       }).join('');
-      return `${pageHead(ctx.team.name, `${ctx.day}`, `<button class="btn" data-act="navigate" data-view="join">搜索团队 / 班级</button>`)}${statsCards([{ value: students.length, label: '团队学生' }, { value: `${progress.done} / ${progress.expected}`, label: '今日完成项' }, { value: pct(progress.done, progress.expected), label: '团队完成率' }, { value: students.length - new Set(myChecks.map((c) => c.profile_id)).size, label: '今日未完成学生' }])}<div class="grid-2"><section class="card"><div class="card-head"><h2>分配给我的任务</h2><span class="pill">图片打卡</span></div>${myItems.length ? cards : '<div class="empty">今天没有需要打卡的任务。</div>'}</section><section class="card"><div class="card-head"><h2>团队动态</h2><span class="subtle">团队内学生可见</span></div>${renderRecentCheckins(ctx, 5)}</section></div>`;
+      return `${pageHead(ctx.team.name, `${ctx.day}`, `<button class="btn" data-act="navigate" data-view="join">搜索团队 / 班级</button>`)}${statsCards([{ value: students.length, label: '团队学员人数' }, { value: `${progress.done} / ${progress.expected}`, label: '今日任务' }, { value: pct(progress.done, progress.expected), label: '团队完成率' }, { value: students.length - new Set(myChecks.map((c) => c.profile_id)).size, label: '今日未完成人数' }])}<div class="grid-2"><section class="card"><div class="card-head"><h2>卫生</h2><span class="pill">打卡</span></div>${myItems.length ? cards : '<div class="empty">今天没有需要打卡的任务。</div>'}</section><section class="card"><div class="card-head"><h2>团队动态</h2></div>${renderRecentCheckins(ctx, 5, '还没有人打卡')}</section></div>`;
     }
     const roleLabel = role === 'teacher' ? '老师' : '校园团队负责人';
     const planRows = progress.rows.map((r) => `<tr><td><strong>${esc(r.plan.title)}</strong><div class="subtle">${(r.items || []).length} 项子打卡</div></td><td>${esc(planScopeName(r.plan, ctx))}</td><td>${r.expected}</td><td>${r.done}</td><td>${r.missing}</td><td>${progressBar(r.done, r.expected)}</td><td><button class="btn btn-sm" data-act="navigate" data-view="reports">查看统计</button></td></tr>`).join('');
     const missingRows = await missingToday(ctx, 6);
-    return `${pageHead(ctx.team.name, `${ctx.day}`, `<button class="btn" data-act="export-missing">导出未打卡名单</button><button class="btn btn-primary" data-act="navigate" data-view="tasks">布置任务</button>`)}${statsCards([{ value: students.length, label: '团队学生' }, { value: `${progress.done} / ${progress.expected}`, label: '今日完成项' }, { value: pct(progress.done, progress.expected), label: '完成率' }, { value: progress.rows.reduce((n, r) => n + r.missing, 0), label: '待完成项' }])}<section class="card"><div class="card-head"><h2>各模块任务进度</h2><div class="filters"><label class="subtle" for="dashboard-date">统计日期</label><input class="input" id="dashboard-date" type="date" value="${esc(ctx.day)}" data-act="filter-date"></div></div><div class="table-wrap"><table class="table"><thead><tr><th>任务模块</th><th>布置范围</th><th>应完成</th><th>已完成</th><th>待完成</th><th>完成率</th><th>操作</th></tr></thead><tbody>${planRows || '<tr><td colspan="7"><div class="empty">目前没有生效中的任务。可从“布置任务”创建。</div></td></tr>'}</tbody></table></div></section><div class="grid-2" style="margin-top:12px"><section class="card"><div class="card-head"><h2>未打卡成员</h2><button class="btn btn-sm" data-act="export-missing">导出 CSV</button></div>${missingRows}</section><section class="card"><div class="card-head"><h2>团队信息</h2><button class="btn btn-sm" data-act="copy" data-copy="${esc(ctx.team.team_code)}">复制代号</button></div><div class="code">${esc(ctx.team.team_code)}</div><p class="help">学生在“搜索加入”页面输入此代号后加入校园团队。老师可以同时绑定多个团队。</p></section></div>`;
+    return `${pageHead(ctx.team.name, `${ctx.day}`, `<button class="btn" data-act="export-missing">导出未打卡名单</button><button class="btn btn-primary" data-act="navigate" data-view="tasks">布置任务</button>`)}${statsCards([{ value: students.length, label: '团队学生' }, { value: `${progress.done} / ${progress.expected}`, label: '今日完成项' }, { value: pct(progress.done, progress.expected), label: '完成率' }, { value: progress.rows.reduce((n, r) => n + r.missing, 0), label: '待完成项' }])}<section class="card"><div class="card-head"><h2>各模块任务进度</h2><div class="filters"><label class="subtle" for="dashboard-date">统计日期</label><input class="input" id="dashboard-date" type="date" value="${esc(ctx.day)}" data-act="filter-date"></div></div><div class="table-wrap"><table class="table"><thead><tr><th>任务模块</th><th>布置范围</th><th>应完成</th><th>已完成</th><th>待完成</th><th>完成率</th><th>操作</th></tr></thead><tbody>${planRows || '<tr><td colspan="7"><div class="empty">目前没有生效中的任务。可从“布置任务”创建。</div></td></tr>'}</tbody></table></div></section><div class="grid-2" style="margin-top:12px"><section class="card"><div class="card-head"><h2>未打卡成员</h2><button class="btn btn-sm" data-act="export-missing">导出 CSV</button></div>${missingRows}</section><section class="card"><div class="card-head"><h2>团队代号</h2><button class="btn btn-sm" data-act="copy" data-copy="${esc(ctx.team.team_code)}">复制</button></div><div class="code">${esc(ctx.team.team_code)}</div></section></div>`;
   }
   async function missingToday(ctx, limit) {
     const weekday = isoWeekday(ctx.day), missing = [];
@@ -641,9 +637,9 @@
       return `<div class="member-row"><span><strong>${esc(profile ? profile.display_name : x.member.display_name || '学生')}</strong><small class="subtle"> · ${esc(cl ? cl.name : '未分班')}</small></span><span class="pill pill-muted">${esc(x.items.map((i) => i.title).join('、'))}</span></div>`;
     }).join('') + (missing.length > (limit || 30) ? `<p class="help">还有 ${missing.length - (limit || 30)} 条，使用导出查看完整名单。</p>` : '');
   }
-  function renderRecentCheckins(ctx, max) {
+  function renderRecentCheckins(ctx, max, emptyLabel) {
     const recents = ctx.checkins.filter((c) => ctx.photoByCheckin[c.id] && ctx.photoByCheckin[c.id].length).slice(0, max || 12);
-    if (!recents.length) return '<div class="empty">还没有图片打卡。</div>';
+    if (!recents.length) return `<div class="empty">${esc(emptyLabel || '还没有图片打卡')}</div>`;
     return `<div class="photo-grid">${recents.flatMap((c) => (ctx.photoByCheckin[c.id] || []).slice(0, 1).map((p) => {
       const profile = ctx.profileById[c.profile_id];
       return `<figure class="photo-card"><img loading="lazy" src="${esc(p.url)}" alt="${esc(profile ? profile.display_name : '成员')} 的打卡图片"><figcaption>${esc(profile ? profile.display_name : '成员')} · ${esc(c.task_title)} · ${c.state === 'late' ? '补交 ' + fmtDuration(c.late_seconds) : '按时'}</figcaption></figure>`;
@@ -656,13 +652,13 @@
     const active = state.team ? '已加入 ' + state.team.name : '尚未加入校园团队';
     const teamResult = state.searchTeam ? `<div class="member-row"><span><strong>${esc(state.searchTeam.team_name)}</strong><small class="subtle">代号 ${esc(state.searchTeam.team_code)}</small></span><button class="btn btn-sm btn-primary" data-act="join-team" data-code="${esc(state.searchTeam.team_code)}">加入团队</button></div>` : '';
     const classResult = state.searchClass ? `<div class="member-row"><span><strong>${esc(state.searchClass.class_name)}</strong><small class="subtle">班级代号 ${esc(state.searchClass.class_code)}</small></span><button class="btn btn-sm btn-primary" data-act="join-class" data-code="${esc(state.searchClass.class_code)}">加入班级</button></div>` : '';
-    return `${pageHead('搜索校园团队和班级', active)}<div class="grid-2"><section class="card"><div class="card-head"><h2>按校园团队代号搜索</h2><span class="pill">一个团队</span></div><form data-form="search-team" class="btn-row"><input class="input" name="code" required maxlength="32" placeholder="输入 32 位团队代号"><button class="btn btn-primary" type="submit" data-act="form-submit">搜索团队</button></form>${teamResult}<p class="help">学生加入一个校园团队后，可以查看该团队学生的打卡图片。</p></section><section class="card"><div class="card-head"><h2>按班级代号搜索</h2><span class="pill">一个班级</span></div><form data-form="search-class" class="btn-row"><input class="input" name="code" required maxlength="32" placeholder="输入 32 位班级代号"><button class="btn btn-primary" type="submit" data-act="form-submit">搜索班级</button></form>${classResult}<p class="help">加入班级前，需要先加入该班级所在的校园团队。每次加入新班级会替换当前班级。</p></section></div>`;
+    return `${pageHead('加入班级和校园团队', active)}<div class="grid-2"><section class="card"><div class="card-head"><h2>搜索校园团队代号</h2></div><form data-form="search-team" class="btn-row"><input class="input" name="code" required maxlength="32" placeholder="输入3位团队代号"><button class="btn btn-primary" type="submit" data-act="form-submit">搜索</button></form>${teamResult}</section><section class="card"><div class="card-head"><h2>按班级代号搜索</h2></div><form data-form="search-class" class="btn-row"><input class="input" name="code" required maxlength="32" placeholder="输入班级代号"><button class="btn btn-primary" type="submit" data-act="form-submit">搜索</button></form>${classResult}</section></div>`;
   }
   async function renderPhotos() {
     if (!state.team) return selectTeamBanner('团队图片', '查看团队成员公开的图片打卡');
     const ctx = await teamContext();
     const cards = renderRecentCheckins(ctx, 100);
-    return `${pageHead('团队图片', `${ctx.team.name} · 图片仅对本团队成员开放`)}<section class="card">${cards}</section>`;
+    return `${pageHead('打卡任务', `${ctx.team.name}`)}<section class="card">${cards}</section>`;
   }
 
   function adminTypeText(type) {
@@ -687,7 +683,7 @@
       ? `上海时间 ${dateLabel(effect.effective_on)} 00:00 生效`
       : '确认后立即生效';
     const name = p.mode === 'create' ? p.name : p.teamName;
-    const code = p.mode === 'create' ? '创建后自动生成 32 位代号' : (p.teamCode || '');
+    const code = p.mode === 'create' ? '创建后自动生成 3 位数字代号' : (p.teamCode || '');
     const changes = Array.isArray(a.changes) ? a.changes : [];
     const memberships = Array.isArray(a.memberships) ? a.memberships : [];
     const oldRelation = a.current_type === 'student' || a.current_type === 'teacher';
@@ -710,19 +706,18 @@
         return `<article class="admin-team-card"><div class="admin-team-head"><div><strong>${esc(team.name)}</strong><div class="subtle">${esc(team.team_code)}</div></div><div class="btn-row">${status}${leaderState}</div></div><div class="admin-team-leaders">${leaders || '<span class="subtle">尚未授权负责人</span>'}</div><div class="btn-row">${team.hidden ? '' : `<button class="btn btn-sm" data-act="admin-grant-team" data-team="${team.id}">授权负责人</button>`}<button class="btn btn-sm" data-act="view-team-report" data-team="${team.id}">查看统计</button></div></article>`;
       }).join('');
       const grantDisabled = activeTeams.length ? '' : 'disabled';
-      return `${pageHead('校园团队管理', '')}${statsCards([{ value: activeTeams.length, label: '在用团队' }, { value: teams.filter((t) => !t.hidden && !t.leader_count).length, label: '待指定负责人' }, { value: leaderIds.size, label: '负责人账号' }, { value: teams.filter((t) => t.hidden).length, label: '隐藏团队' }])}<div class="admin-grid"><section class="card admin-card" id="admin-create-team"><div class="card-head"><h2>新建校园团队</h2><span class="pill">管理员创建</span></div><form data-form="admin-create-team">${input('admin_team_name', '校园团队名称', state.adminTeamName, { required: true, max: 80, placeholder: '例如：海棠校园团队' })}${input('admin_first_leader', '首位负责人邮箱（可选）', state.adminFirstLeader, { type: 'email', placeholder: '已注册邮箱，也可以暂不填写' })}<p class="help">填写邮箱会先核对账号，确认授权后才创建团队；不填则团队显示“待指定负责人”。</p><div class="error">${esc(state.adminCreateError)}</div><button class="btn btn-primary btn-block" type="submit" data-act="form-submit">创建校园团队</button></form></section><section class="card admin-card" id="admin-authorize-leader"><div class="card-head"><h2>授权团队负责人</h2><span class="pill">所选团队</span></div><form data-form="admin-lookup-leader"><div class="field"><label for="admin_grant_team">校园团队</label><select class="select" id="admin_grant_team" name="team_id" data-act="admin-team-select" ${grantDisabled}><option value="">${activeTeams.length ? '选择校园团队' : '请先新建校园团队'}</option>${options}</select></div>${input('admin_leader_account', '已注册账号邮箱', state.adminLeaderEmail, { type: 'email', placeholder: '输入完整邮箱' })}<p class="help">按完整邮箱精确查找，不显示账号列表。确认页会列出当前身份和关系变更；确认前不写入。</p><div class="error">${esc(state.adminGrantError)}</div><button class="btn btn-primary btn-block" type="submit" data-act="form-submit" ${grantDisabled}>核对账号并授权</button></form></section></div>${adminConfirmCard()}<section class="card" id="admin-team-list"><div class="card-head"><h2>校园团队与负责人</h2><span class="pill">${teams.length} 个团队</span></div><div class="admin-team-grid">${teamRows || '<div class="empty">还没有校园团队。可以先新建团队，之后再授权负责人。</div>'}</div><div class="notice" style="margin-top:10px">负责人账号须已注册。一名负责人同时最多负责一个在用团队；同一团队可有多名负责人。已建空团队授权首位负责人按上海时间次日 00:00 生效。</div></section>`;
+      return `${pageHead('校园团队管理', '')}${statsCards([{ value: activeTeams.length, label: '在用团队' }, { value: teams.filter((t) => !t.hidden && !t.leader_count).length, label: '待指定负责人' }, { value: leaderIds.size, label: '负责人账号' }, { value: teams.filter((t) => t.hidden).length, label: '隐藏团队' }])}<div class="admin-grid"><section class="card admin-card" id="admin-create-team"><div class="card-head"><h2>新建校园团队</h2><span class="pill">管理员创建</span></div><form data-form="admin-create-team">${input('admin_team_name', '校园团队名称', state.adminTeamName, { required: true, max: 80 })}${input('admin_first_leader', '负责人账号', state.adminFirstLeader, {})}<div class="error">${esc(state.adminCreateError)}</div><button class="btn btn-primary btn-block" type="submit" data-act="form-submit">创建校园团队</button></form></section><section class="card admin-card" id="admin-authorize-leader"><div class="card-head"><h2>授权团队负责人</h2><span class="pill">所选团队</span></div><form data-form="admin-lookup-leader"><div class="field"><label for="admin_grant_team">校园团队</label><select class="select" id="admin_grant_team" name="team_id" data-act="admin-team-select" ${grantDisabled}><option value="">${activeTeams.length ? '选择校园团队' : '请先新建校园团队'}</option>${options}</select></div>${input('admin_leader_account', '账号', state.adminLeaderEmail, {})}<div class="error">${esc(state.adminGrantError)}</div><button class="btn btn-primary btn-block" type="submit" data-act="form-submit" ${grantDisabled}>授权</button></form></section></div>${adminConfirmCard()}<section class="card" id="admin-team-list"><div class="card-head"><h2>校园团队与负责人</h2><span class="pill">${teams.length} 个团队</span></div><div class="admin-team-grid">${teamRows || '<div class="empty">还没有校园团队。可以先新建团队，之后再授权负责人。</div>'}</div></section>`;
     }
     if (role === 'team_leader' && !state.team) return `${pageHead('创建校园团队', '每名负责人同时只能管理一个在用团队')}<section class="card"><form data-form="create-team">${input('team_name', '校园团队名称', '', { required: true, max: 80, placeholder: '例如：海棠校园团队' })}${primaryButton('创建校园团队', 'create-team', 'btn-block')}</form></section>`;
-    const title = role === 'teacher' ? '我的校园团队' : '团队设置';
+    const title = role === 'teacher' ? '校园团队' : '团队设置';
     const ctx = state.team ? await teamContext() : null;
     const memberships = state.memberships.map((m) => {
       const team = state.teams.find((t) => t.id === m.team_id);
       return team ? `<div class="member-row"><span><strong>${esc(team.name)}</strong><small class="subtle">${esc(team.team_code)} · ${esc(roleText(m.role))}</small></span>${state.team && team.id === state.team.id ? '<span class="pill">当前团队</span>' : `<button class="btn btn-sm" data-act="choose-team" data-team="${team.id}">切换到此团队</button>`}</div>` : '';
     }).join('');
-    const teacherJoin = role === 'teacher' ? `<section class="card"><div class="card-head"><h2>通过教师邀请码加入团队</h2></div><form data-form="join-teacher" class="btn-row"><input class="input" name="invite_code" required placeholder="管理员发放的教师邀请码"><button class="btn btn-primary" type="submit" data-act="form-submit">加入团队</button></form><p class="help">同一老师可绑定多个团队；每个邀请码关联一个校园团队。</p></section>` : '';
-    const codeBlock = ctx ? `<section class="card"><div class="card-head"><h2>校园团队代号</h2><button class="btn btn-sm" data-act="copy" data-copy="${esc(ctx.team.team_code)}">复制</button></div><div class="code">${esc(ctx.team.team_code)}</div><p class="help">学生使用团队代号搜索并加入团队。</p></section>` : '';
+    const codeBlock = ctx ? `<section class="card"><div class="card-head"><h2>校园团队代号</h2><button class="btn btn-sm" data-act="copy" data-copy="${esc(ctx.team.team_code)}">复制</button></div><div class="code">${esc(ctx.team.team_code)}</div></section>` : '';
     const hideBlock = role === 'team_leader' && ctx ? `<section class="card"><div class="card-head"><h2>删除校园团队</h2><span class="pill pill-warn">保留历史记录</span></div><p class="help">删除后，团队会停止接受打卡并从常规页面移除；原任务、照片和统计会保留。</p><button class="btn btn-danger" data-act="hide-team" data-team="${ctx.team.id}">删除校园团队</button></section>` : '';
-    return `${pageHead(title, role === 'teacher' ? '' : '')}<section class="card"><div class="card-head"><h2>已绑定的团队</h2>${role === 'team_leader' && !ctx ? '' : ''}</div>${memberships || '<div class="empty">还没有绑定团队。</div>'}</section>${teacherJoin}${codeBlock}${hideBlock}`;
+    return `${pageHead(title, role === 'teacher' ? '' : '')}<section class="card"><div class="card-head"><h2>已绑定的团队</h2>${role === 'team_leader' && !ctx ? '' : ''}</div>${memberships || '<div class="empty">还没有绑定团队。</div>'}</section>${codeBlock}${hideBlock}`;
   }
 
   async function renderClasses() {
@@ -734,7 +729,7 @@
     classRoster.forEach((m) => (membersByClass[m.class_id] = (membersByClass[m.class_id] || 0) + 1));
     const classOptions = ctx.classes.map((c) => `<option value="${c.id}" ${state.selectedClass === c.id ? 'selected' : ''}>${esc(c.name)} · ${esc(c.class_code)}</option>`).join('');
     const selected = ctx.classes.find((c) => c.id === state.selectedClass) || ctx.classes[0];
-    const classRows = ctx.classes.map((c) => `<tr><td><strong>${esc(c.name)}</strong></td><td><span class="code">${esc(c.class_code)}</span></td><td>${membersByClass[c.id] || 0}</td><td><button class="btn btn-sm" data-act="copy" data-copy="${esc(c.class_code)}">复制代号</button></td></tr>`).join('');
+    const classRows = ctx.classes.map((c) => `<tr><td><strong>${esc(c.name)}</strong></td><td><span class="code">${esc(c.class_code)}</span></td><td>${membersByClass[c.id] || 0}</td><td><button class="btn btn-sm" data-act="copy" data-copy="${esc(c.class_code)}">复制</button></td></tr>`).join('');
     if (!selected) return `${pageHead('班级打卡', `${ctx.team.name}`)}<section class="card"><div class="empty">当前团队还没有班级。${state.profile.account_type === 'teacher' ? '可以先创建班级。' : '请让老师创建班级。'}</div></section>${state.profile.account_type === 'teacher' ? classCreateForm(ctx.team.id) : ''}`;
     const currentPlans = (ctx.boardPlans || []).filter((plan) => plan.state === 'active' && plan.starts_on <= ctx.day);
     const currentAssignments = await effectiveAssignments(ctx, currentPlans);
@@ -743,14 +738,14 @@
       const assigned = currentAssignments.filter(({ recipients }) => recipients.some((recipient) => recipient.profile_id === m.profile_id)).map(({ plan }) => plan);
       const done = assigned.reduce((n, plan) => n + (ctx.boardItemsByPlan[plan.id] || []).filter((i) => (i.weekdays || []).includes(isoWeekday(ctx.day)) && ctx.checkinByKey[`${i.id}:${m.profile_id}:${ctx.day}`]).length, 0);
       const expected = assigned.reduce((n, plan) => n + (ctx.boardItemsByPlan[plan.id] || []).filter((i) => (i.weekdays || []).includes(isoWeekday(ctx.day))).length, 0);
-      return `<tr><td><strong>${esc(p ? p.display_name : m.display_name || '学生')}</strong></td><td>${expected ? `${done} / ${expected}` : '—'}</td><td>${expected ? pct(done, expected) : '—'}</td><td><button class="btn btn-sm" data-act="view-student-checkins" data-profile="${m.profile_id}">查看打卡</button></td></tr>`;
+      return `<tr><td><strong>${esc(p ? p.display_name : m.display_name || '学生')}</strong></td><td>${expected ? `${done} / ${expected}` : '—'}</td><td><button class="btn btn-sm" data-act="view-student-checkins" data-profile="${m.profile_id}">查看</button></td></tr>`;
     }).join('');
     const classProfileIds = new Set(classRoster.filter((m) => m.class_id === selected.id).map((m) => m.profile_id));
     const dayProgress = ctx.checkins.filter((c) => c.checkin_date === ctx.day && classProfileIds.has(c.profile_id));
-    return `${pageHead('班级打卡', `${ctx.team.name}`, `<button class="btn" data-act="export-class" data-class="${selected.id}">导出班级统计</button><button class="btn btn-primary" data-act="navigate" data-view="tasks">布置班级任务</button>`)}<div class="filters"><label class="subtle" for="class-select">班级</label><select id="class-select" class="select" data-act="select-class">${classOptions}</select><input class="input" type="date" value="${esc(ctx.day)}" data-act="filter-date"></div>${statsCards([{ value: membersByClass[selected.id] || 0, label: '班级学生' }, { value: dayProgress.length, label: '今日打卡项' }, { value: ctx.classes.length, label: '团队班级数' }, { value: selected.class_code, label: '班级代号' }])}<section class="card"><div class="card-head"><h2>学生打卡明细</h2><span class="subtle">老师可查看本团队学生图片</span></div><div class="table-wrap"><table class="table"><thead><tr><th>学生</th><th>今日完成</th><th>完成率</th><th>操作</th></tr></thead><tbody>${classRowsMembers || '<tr><td colspan="4"><div class="empty">班级中还没有学生。</div></td></tr>'}</tbody></table></div></section><section class="card"><div class="card-head"><h2>班级管理</h2><span class="pill">${ctx.classes.length} 个班级</span></div><div class="table-wrap"><table class="table"><thead><tr><th>班级</th><th>班级代号</th><th>人数</th><th>操作</th></tr></thead><tbody>${classRows}</tbody></table></div></section>${state.profile.account_type === 'teacher' ? classCreateForm(ctx.team.id) : ''}`;
+    return `${pageHead('班级打卡', `${ctx.team.name}`, `<button class="btn btn-primary" data-act="navigate" data-view="tasks">布置班级任务</button>`)}<div class="filters"><label class="subtle" for="class-select">班级</label><select id="class-select" class="select" data-act="select-class">${classOptions}</select><input class="input" type="date" value="${esc(ctx.day)}" data-act="filter-date"></div>${statsCards([{ value: membersByClass[selected.id] || 0, label: '班级学生' }, { value: dayProgress.length, label: '今日打卡项' }, { value: ctx.classes.length, label: '团队班级数' }, { value: selected.class_code, label: '班级代号' }])}<section class="card"><div class="card-head"><h2>学生打卡明细</h2></div><div class="table-wrap"><table class="table class-checkin-table"><thead><tr><th>学生</th><th>今日完成</th><th>操作</th></tr></thead><tbody>${classRowsMembers || '<tr><td colspan="3"><div class="empty">班级中还没有学生。</div></td></tr>'}</tbody></table></div></section><section class="card"><div class="card-head"><h2>班级管理</h2><span class="pill">${ctx.classes.length} 个班级</span></div><div class="table-wrap"><table class="table"><thead><tr><th>班级</th><th>班级代号</th><th>人数</th><th>操作</th></tr></thead><tbody>${classRows}</tbody></table></div></section>${state.profile.account_type === 'teacher' ? classCreateForm(ctx.team.id) : ''}`;
   }
   function classCreateForm(teamId) {
-    return `<section class="card"><div class="card-head"><h2>创建班级</h2></div><form data-form="create-class" class="btn-row"><input type="hidden" name="team_id" value="${teamId}"><input class="input" name="class_name" required maxlength="80" placeholder="输入班级名称"><button class="btn btn-primary" type="submit" data-act="form-submit">创建班级并生成代号</button></form></section>`;
+    return `<section class="card"><div class="card-head"><h2>创建班级</h2></div><form data-form="create-class" class="btn-row"><input type="hidden" name="team_id" value="${teamId}"><input class="input" name="class_name" required maxlength="80" placeholder="输入班级名称"><button class="btn btn-primary" type="submit" data-act="form-submit">创建</button></form></section>`;
   }
 
   async function renderTasks() {
@@ -780,10 +775,9 @@
       const effective = ctx.boardPlanById[plan.id];
       const pending = effective && effective.pending_from ? effective.pending_from : '';
       const label = ({ active: '進行中', withdrawn: '已撤回', ended: '已结束', hidden: '已删除（隐藏）' })[plan.state] || plan.state;
-      return `<article class="task-card"><div class="card-head"><div><h3>${esc(plan.title)}</h3><div class="task-meta">${esc(planScopeName(plan, ctx))} · ${items.length} 项 · 开始 ${dateLabel(plan.starts_on)}</div></div><span class="pill ${plan.state === 'active' ? '' : 'pill-muted'}">${esc(label.replace('進', '进'))}</span>${pending ? `<span class="pill pill-warn">待生效 ${esc(dateLabel(pending))}</span>` : ''}</div>${pending ? `<div class="notice" style="margin-bottom:9px">今天及之前仍按「${esc(effective.title || plan.title)}」的规则；本次修改自 ${esc(dateLabel(pending))} 00:00 起统计和打卡。</div>` : ''}${items.map((it) => `<div class="task-item-row"><span>${esc(it.title)}</span><span class="task-meta">${esc(timeLabel(it.deadline_time))} 截止 · 周${(it.weekdays || []).map((d) => WEEK[d - 1]).join('、')}</span></div>`).join('')}<div class="btn-row" style="margin-top:9px">${plan.state === 'active' ? `<button class="btn btn-sm" data-act="edit-plan" data-plan="${plan.id}">编辑</button><button class="btn btn-sm" data-act="task-action" data-action="withdraw" data-plan="${plan.id}">撤回任务</button><button class="btn btn-sm" data-act="task-action" data-action="end" data-plan="${plan.id}">结束任务</button><button class="btn btn-sm btn-danger" data-act="task-action" data-action="delete" data-plan="${plan.id}">删除（隐藏）</button>` : ''}</div></article>`;
+      return `<article class="task-card"><div class="card-head"><div><h3>${esc(plan.title)}</h3><div class="task-meta">${esc(planScopeName(plan, ctx))} · ${items.length} 项 · 开始 ${dateLabel(plan.starts_on)}</div></div><span class="pill ${plan.state === 'active' ? '' : 'pill-muted'}">${esc(label.replace('進', '进'))}</span>${pending ? `<span class="pill pill-warn">待生效 ${esc(dateLabel(pending))}</span>` : ''}</div>${pending ? `<div class="notice" style="margin-bottom:9px">今天及之前仍按「${esc(effective.title || plan.title)}」的规则；本次修改自 ${esc(dateLabel(pending))} 00:00 起统计和打卡。</div>` : ''}${items.map((it) => `<div class="task-item-row"><span>${esc(it.title)}</span><span class="task-meta">${esc(timeLabel(it.deadline_time))} 截止 · 周${(it.weekdays || []).map((d) => WEEK[d - 1]).join('、')}</span></div>`).join('')}<div class="btn-row" style="margin-top:9px">${plan.state === 'active' ? `<button class="btn btn-sm" data-act="edit-plan" data-plan="${plan.id}">编辑</button><button class="btn btn-sm" data-act="task-action" data-action="withdraw" data-plan="${plan.id}">撤回</button><button class="btn btn-sm" data-act="task-action" data-action="end" data-plan="${plan.id}">结束</button><button class="btn btn-sm btn-danger" data-act="task-action" data-action="delete" data-plan="${plan.id}">删除（隐藏）</button>` : ''}</div></article>`;
     }).join('');
-    const currentClasses = ctx.classes.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
-    return `${pageHead('任务管理', `${ctx.team.name}`, `<button class="btn btn-primary" data-act="new-plan">＋ 布置任务</button>`)}<section class="card"><div class="card-head"><h2>已布置任务</h2><span class="pill">${ctx.plans.length} 个任务模块</span></div>${rows || '<div class="empty">还没有任务计划。布置任务后，学生会在团队页面看到需要打卡的项目。</div>'}</section>${role === 'teacher' ? `<section class="card"><div class="card-head"><h2>班级管理</h2><button class="btn btn-sm" data-act="navigate" data-view="classes">查看班级</button></div><form data-form="create-class" class="btn-row"><input type="hidden" name="team_id" value="${ctx.team.id}"><input class="input" name="class_name" required maxlength="80" placeholder="输入新班级名称"><button class="btn btn-primary" type="submit" data-act="form-submit">创建并生成班级代号</button></form></section>` : ''}`;
+    return `${pageHead('任务管理', `${ctx.team.name}`, `${role === 'teacher' ? '<button class="btn" data-act="navigate" data-view="teams">校园团队</button>' : ''}<button class="btn btn-primary" data-act="new-plan">＋ 布置任务</button>`)}<section class="card"><div class="card-head"><h2>已布置任务</h2><span class="pill">${ctx.plans.length} 个任务模块</span></div>${rows || '<div class="empty">还没有任务计划。布置任务后，学生会在团队页面看到需要打卡的项目。</div>'}</section>`;
   }
   function taskItemEditor(item, index) {
     const days = (item.weekdays || []).map(Number);
@@ -796,7 +790,7 @@
     const activeTeams = state.teams.filter((t) => !t.hidden);
     const noTeams = activeTeams.length === 0;
     const options = activeTeams.map((t) => `<option value="${t.id}">${esc(t.name)} · ${esc(t.team_code)}</option>`).join('');
-    // 教师码可一次勾多个团队：一个团队一个码，避免"只能选一个团队"。
+    // 一个教师邀请码可同时绑定多个团队。
     const teamChecks = activeTeams.map((t) => `<label><input type="checkbox" name="team_ids" value="${t.id}"><span>${esc(t.name)}<span class="subtle"> · ${esc(t.team_code)}</span></span></label>`).join('');
     const rows = invites.map((invite) => {
       const ids = invite.team_ids && invite.team_ids.length ? invite.team_ids : (invite.team_id ? [invite.team_id] : []);
@@ -806,9 +800,9 @@
         : invite.invite_type === 'student' ? '学生注册后搜索团队' : '创建团队权限';
       const ended = invite.revoked_at || (invite.expires_at && invite.expires_at <= new Date().toISOString()) || invite.used_count >= invite.max_uses;
       const status = invite.revoked_at ? '<span class="pill pill-muted">已撤销</span>' : invite.expires_at && invite.expires_at <= new Date().toISOString() ? '<span class="pill pill-warn">已过期</span>' : invite.used_count >= invite.max_uses ? '<span class="pill pill-muted">名额已用完</span>' : '<span class="pill">有效</span>';
-      return `<tr><td><span class="code">${esc(invite.code)}</span></td><td>${esc(roleText(invite.invite_type))}</td><td>${esc(teamText)}</td><td>${invite.used_count} / ${invite.max_uses}</td><td>${status}</td><td>${!ended ? `<button class="btn btn-sm" data-act="copy" data-copy="${esc(invite.code)}">复制</button> <button class="btn btn-sm btn-danger" data-act="revoke-invite" data-id="${invite.id}">撤销</button>` : ''}</td></tr>`;
+      return `<tr><td><span class="code">${esc(invite.code)}</span></td><td>${esc(roleText(invite.invite_type))}</td><td>${esc(teamText)}</td><td>${invite.used_count} / ${invite.max_uses}</td><td>${status}</td><td>${invite.revoked_at ? `<button class="btn btn-sm btn-danger" data-act="delete-invite" data-id="${invite.id}">删除</button>` : !ended ? `<button class="btn btn-sm" data-act="copy" data-copy="${esc(invite.code)}">复制</button> <button class="btn btn-sm btn-danger" data-act="revoke-invite" data-id="${invite.id}">撤销</button>` : ''}</td></tr>`;
     }).join('');
-    return `${pageHead('邀请码管理', '', `<button class="btn" data-act="navigate" data-view="teams">校园团队</button>`)}${statsCards([{ value: activeTeams.length, label: '在用校园团队' }, { value: invites.filter((i) => !i.revoked_at && i.used_count < i.max_uses).length, label: '仍可使用的邀请码' }, { value: invites.reduce((n, i) => n + Math.max(0, i.max_uses - i.used_count), 0), label: '剩余注册名额' }, { value: invites.filter((i) => i.invite_type === 'teacher').length, label: '教师邀请码' }])}<div class="grid-2"><section class="card"><div class="card-head"><h2>创建邀请码</h2></div><form data-form="issue-invite" novalidate><div class="form-grid"><div class="field"><label for="invite_type">权限类型</label><select class="select" id="invite_type" name="type" data-act="invite-type"><option value="student">学生邀请码</option><option value="teacher">教师邀请码</option><option value="team_leader">校园团队负责人邀请码</option></select></div>${input('max_uses', '可注册人数', '10', { type: 'number', required: true, min: 1, max: 10000 })}<div class="field full invite-team-field hidden"><label>绑定校园团队（教师码必选，可多选）</label><div class="student-checks" data-invite-teams>${teamChecks}</div><div class="notice notice-warn" data-invite-team-warning ${noTeams ? '' : 'hidden'}>当前没有在用校园团队。教师邀请码必须绑定在用团队；请先新建校园团队。<button class="btn btn-sm" type="button" data-act="navigate" data-view="teams" style="margin-left:6px">新建校园团队</button></div></div>${input('expires_at', '有效期（可选）', '', { type: 'datetime-local' })}</div><div class="notice" style="margin:12px 0">学生邀请码只授予学生身份；教师邀请码必须绑定在用团队；负责人邀请码获得创建一个在用团队的资格。学生码和负责人码不绑定团队。</div><div class="error" data-invite-error>${esc(state.error)}</div>${primaryButton('生成邀请码', 'issue-invite', 'btn-block')}</form>${state.inviteResults && state.inviteResults.length ? `<div class="notice" style="margin-top:10px"><strong>刚生成的邀请码</strong>${state.inviteResults.map((r) => `<div class="member-row"><span>${esc(r.teamName)}</span><span><span class="code">${esc(r.code)}</span> <button class="btn btn-sm" type="button" data-act="copy" data-copy="${esc(r.code)}">复制</button></span></div>`).join('')}</div>` : ''}</section><details class="card invite-rules"><summary>使用规则</summary><div class="member-row"><span>名额扣减</span><strong>成功完成授权时</strong></div><div class="member-row"><span>邀请码过期</span><strong>默认不过期</strong></div><div class="member-row"><span>邀请码撤销</span><strong>撤销后不能继续注册</strong></div></details></div><section class="card"><div class="card-head"><h2>已生成的邀请码</h2><span class="pill">${invites.length} 个</span></div><div class="table-wrap"><table class="table"><thead><tr><th>邀请码</th><th>类型</th><th>绑定团队</th><th>已用 / 上限</th><th>状态</th><th>操作</th></tr></thead><tbody>${rows || '<tr><td colspan="6"><div class="empty">还没有邀请码。</div></td></tr>'}</tbody></table></div></section>`;
+    return `${pageHead('邀请码管理', '', `<button class="btn" data-act="navigate" data-view="teams">校园团队</button>`)}${statsCards([{ value: activeTeams.length, label: '在用校园团队' }, { value: invites.filter((i) => !i.revoked_at && i.used_count < i.max_uses).length, label: '仍可使用的邀请码' }, { value: invites.reduce((n, i) => n + Math.max(0, i.max_uses - i.used_count), 0), label: '剩余注册名额' }, { value: invites.filter((i) => i.invite_type === 'teacher').length, label: '教师邀请码' }])}<div class="grid-2"><section class="card"><div class="card-head"><h2>创建邀请码</h2></div><form data-form="issue-invite" novalidate><div class="form-grid"><div class="field"><label for="invite_type">权限类型</label><select class="select" id="invite_type" name="type" data-act="invite-type"><option value="student">学生邀请码</option><option value="teacher">教师邀请码</option><option value="team_leader">校园团队负责人邀请码</option></select></div>${input('max_uses', '可注册人数', '10', { type: 'number', required: true, min: 1, max: 10000 })}<div class="field full invite-team-field hidden"><label>绑定校园团队</label><div class="student-checks" data-invite-teams>${teamChecks}</div><div class="notice notice-warn" data-invite-team-warning ${noTeams ? '' : 'hidden'}>当前没有在用校园团队。教师邀请码必须绑定在用团队；请先新建校园团队。<button class="btn btn-sm" type="button" data-act="navigate" data-view="teams" style="margin-left:6px">新建校园团队</button></div></div>${input('expires_at', '有效期（可选）', '', { type: 'datetime-local' })}</div><div class="error" data-invite-error>${esc(state.error)}</div>${primaryButton('生成邀请码', 'issue-invite', 'btn-block')}</form>${state.inviteResults && state.inviteResults.length ? `<div class="notice" style="margin-top:10px"><strong>刚生成的邀请码</strong>${state.inviteResults.map((r) => `<div class="member-row"><span>${esc(r.teamName)}</span><span><span class="code">${esc(r.code)}</span> <button class="btn btn-sm" type="button" data-act="copy" data-copy="${esc(r.code)}">复制</button></span></div>`).join('')}</div>` : ''}</section><details class="card invite-rules"><summary>使用规则</summary><div class="member-row"><span>名额扣减</span><strong>成功完成授权时</strong></div><div class="member-row"><span>邀请码过期</span><strong>默认不过期</strong></div><div class="member-row"><span>邀请码撤销</span><strong>撤销后不能继续注册</strong></div></details></div><section class="card"><div class="card-head"><h2>已生成的邀请码</h2><span class="pill">${invites.length} 个</span></div><div class="table-wrap"><table class="table"><thead><tr><th>邀请码</th><th>类型</th><th>绑定团队</th><th>已用 / 上限</th><th>状态</th><th>操作</th></tr></thead><tbody>${rows || '<tr><td colspan="6"><div class="empty">还没有邀请码。</div></td></tr>'}</tbody></table></div></section>`;
   }
 
   function reportStudentFilter(ctx) {
@@ -991,13 +985,9 @@
       } else if (type === 'register' || type === 'register-existing') {
         const name = String(data.get('full_name') || '').trim();
         const code = String(data.get('invite_code') || '').trim().toUpperCase();
-        const chosenTeam = String(data.get('team_id') || '').trim() || null;
+        const chosenTeam = null;
         if (!name || name.length > 80) throw new Error('姓名需填写且不能超过 80 个字');
         if (!code) throw new Error('请输入邀请码');
-        if (state.registerInvite && state.registerInvite.invite_type === 'teacher'
-            && state.registerInvite.teams.length > 1 && !chosenTeam) {
-          throw new Error('这个教师码对应多个团队，请先选你要加入的团队');
-        }
         if (type === 'register') {
           const login = normalizeLogin(data.get('login'));
           const password = String(data.get('password') || ''), confirm = String(data.get('confirm_password') || '');
@@ -1021,7 +1011,7 @@
             catch (nameError) { notify('账号名没写进去（' + errText(nameError) + '），请联系管理员补登记', 7000); }
             await resolveIdentity();
             state.pendingFullName = '';
-            state.view = state.systemAdmin && !state.profile ? 'invites' : 'dashboard';
+            state.view = state.systemAdmin && !state.profile ? 'invites' : state.profile && state.profile.account_type === 'teacher' ? 'teams' : 'dashboard';
             await render();
             notify('校园账号已开通');
             return;
@@ -1029,7 +1019,7 @@
             if (/already_registered/i.test((registrationError && registrationError.message) || '')) {
               await resolveIdentity();
               if (state.profile || state.systemAdmin) {
-                state.view = state.systemAdmin && !state.profile ? 'invites' : 'dashboard';
+                state.view = state.systemAdmin && !state.profile ? 'invites' : state.profile && state.profile.account_type === 'teacher' ? 'teams' : 'dashboard';
                 await render();
                 notify('这个账号已经完成校园版登记');
                 return;
@@ -1054,7 +1044,7 @@
         }
         await resolveIdentity();
         state.pendingFullName = '';
-        state.view = state.profile ? 'dashboard' : 'invites';
+        state.view = state.profile ? state.profile.account_type === 'teacher' ? 'teams' : 'dashboard' : 'invites';
         await render();
         notify(reg && reg.team_id ? '已登记并绑定教师团队' : '校园身份已登记');
       } else if (type === 'reset-password') {
@@ -1102,7 +1092,8 @@
         await resolveIdentity(); state.view = 'dashboard'; await render(); notify('校园团队已创建，团队代号：' + result.team_code, 6000);
       } else if (type === 'admin-create-team') {
         const name = String(data.get('admin_team_name') || '').trim();
-        const email = String(data.get('admin_first_leader') || '').trim().toLowerCase();
+        const account = normalizeLogin(data.get('admin_first_leader'));
+        const email = account ? loginToEmail(account) : '';
         state.adminTeamName = name;
         state.adminFirstLeader = email;
         state.adminCreateError = '';
@@ -1124,13 +1115,13 @@
         notify('请核对账号和生效时间后确认；确认前不会创建团队');
       } else if (type === 'admin-lookup-leader') {
         const teamId = String(data.get('team_id') || '');
-        const email = String(data.get('admin_leader_account') || '').trim().toLowerCase();
+        const email = loginToEmail(normalizeLogin(data.get('admin_leader_account')));
         state.adminTeamId = teamId;
         state.adminLeaderEmail = email;
         state.adminGrantError = '';
         state.adminLookup = null;
         if (!teamId) throw new Error('请选择校园团队');
-        if (!email) throw new Error('请输入已注册完整邮箱');
+        if (!String(data.get('admin_leader_account') || '').trim()) throw new Error('请输入已注册账号');
         const lookup = await rpc('campus_admin_lookup_account', { p_email: email, p_team_id: teamId });
         if (!lookup || !lookup.found) throw new Error((lookup && lookup.reason) || 'account_not_found');
         if (!lookup.eligible) throw new Error(lookup.reason || 'lookup_stale');
@@ -1332,6 +1323,7 @@
       else if (action === 'open-password') { state.error = ''; state.view = 'password'; await render(); }
       else if (action === 'accounts-retry') { state.accountsTeams = null; state.accountsTeamError = ''; await render(); }
       else if (action === 'accounts-role') {
+        if (state.accountsBusy) return;
         const role = button.dataset.role || 'student';
         if (role === (state.accountsRole || 'student')) return;
         state.accountsRole = role;
@@ -1340,49 +1332,75 @@
         state.view = 'accounts';
         await loadTeamOverview();
         await render();
+      } else if (action === 'accounts-remove' || action === 'accounts-clear-preview') {
+        if (state.accountsBusy) return;
+        const draft = state.accountsDraft || [];
+        if (action === 'accounts-clear-preview') {
+          state.accountsDraft = draft.filter((r) => r.status === 'done');
+        } else {
+          const index = Number(button.dataset.idx);
+          if (!Number.isInteger(index) || !draft[index] || draft[index].status === 'done') return;
+          state.accountsDraft = draft.filter((_, i) => i !== index);
+        }
+        state.accountsInput = state.accountsDraft.filter((r) => r.status !== 'done').map((r) => r.name).join('\n');
+        state.accountsProgress = '';
+        await render();
       } else if (action === 'accounts-preview') {
+        if (state.accountsBusy) return;
         const box = document.querySelector('#account-names');
         const names = String(box ? box.value : '').split('\n').map((s) => s.trim()).filter(Boolean);
         if (!names.length) throw new Error('请输入姓名，一行一个');
         if (names.length > 50) throw new Error('一次最多 50 个姓名');
-        if (!(await loadPinyin())) throw new Error('拼音组件没加载成功，请刷新后重试');
-        const role = state.accountsRole || 'student';
-        const needsTeam = role !== 'student';
-        await loadTeamOverview();
-        const teams = state.accountsTeams || [];
-        const pickable = teams.filter((t) => !t.hidden && (role !== 'team_leader' || !t.current_leader_count));
-        if (needsTeam && !pickable.length) throw new Error(role === 'team_leader' ? '没有可选团队：现有团队都已有负责人' : '没有可选团队，请先新建校园团队');
+        const sessionAtStart = state.session;
         state.accountsInput = names.join('\n');
-        const used = new Map();
-        const draft = [];
-        for (const name of names) {
-          const prefix = accountPrefix(name) || 'xs';
-          let seq = (used.get(prefix) || 0) + 1;
-          let login = prefix + pad3(seq);
-          let guard = 0;
-          while (guard < 60) {
-            const res = await rpc('campus_login_available', { p_login: login });
-            if (res && res.available) break;
-            seq += 1; login = prefix + pad3(seq); guard += 1;
+        state.accountsBusy = true;
+        button.disabled = true;
+        try {
+          if (!(await loadPinyin())) throw new Error('拼音组件没加载成功，请刷新后重试');
+          const role = state.accountsRole || 'student';
+          const needsTeam = role !== 'student';
+          await loadTeamOverview();
+          const teams = state.accountsTeams || [];
+          const pickable = teams.filter((t) => !t.hidden && (role !== 'team_leader' || !t.current_leader_count));
+          if (needsTeam && !pickable.length) throw new Error(role === 'team_leader' ? '没有可选团队：现有团队都已有负责人' : '没有可选团队，请先新建校园团队');
+          state.accountsInput = names.join('\n');
+          const used = new Map();
+          const draft = [];
+          for (const name of names) {
+            const prefix = accountPrefix(name);
+            if (!prefix || prefix.length > 17) throw new Error('无法生成姓名首字母账号：' + name);
+            let seq = (used.get(prefix) || 0) + 1;
+            let login = seq <= 999 ? prefix + pad3(seq) : '';
+            let available = false;
+            while (seq <= 999) {
+              const res = await rpc('campus_login_available', { p_login: login });
+              if (res && res.available) { available = true; break; }
+              seq += 1; login = seq <= 999 ? prefix + pad3(seq) : '';
+            }
+            used.set(prefix, seq);
+            draft.push({
+              name, login, role,
+              teamId: needsTeam ? pickable[0].id : '',
+              status: available ? 'ok' : 'taken',
+              note: available ? '' : '该姓名首字母的 001–999 已用完'
+            });
           }
-          used.set(prefix, seq);
-          draft.push({
-            name, login, role,
-            teamId: needsTeam ? pickable[0].id : '',
-            status: guard >= 60 ? 'taken' : 'ok',
-            note: guard >= 60 ? '同前缀连续 60 个都被占用' : ''
-          });
+          if (state.session !== sessionAtStart) return;
+          state.accountsDraft = draft;
+          state.accountsProgress = '';
+        } finally {
+          state.accountsBusy = false;
+          if (state.session === sessionAtStart) await render();
         }
-        state.accountsDraft = draft;
-        state.accountsProgress = '';
-        state.view = 'accounts';
-        await render();
-        notify(`已生成 ${draft.length} 个${roleLabel(role)}账号预览`);
-        if (window.matchMedia('(max-width:850px)').matches) app.querySelector('.accounts-preview')?.scrollIntoView({ block: 'start' });
+        if (state.session === sessionAtStart && state.view === 'accounts') {
+          notify(`已生成 ${state.accountsDraft.length} 个${roleLabel(state.accountsRole || 'student')}账号预览`);
+          if (window.matchMedia('(max-width:850px)').matches) app.querySelector('.accounts-preview')?.scrollIntoView({ block: 'start' });
+        }
       } else if (action === 'accounts-create') {
         const draft = state.accountsDraft || [];
         if (!draft.length) throw new Error('先点「生成账号预览」');
         if (state.accountsBusy) return;
+        if (draft.some((r) => r.status === 'taken' || !r.login)) throw new Error('请先移除无法创建的预览');
         const role = state.accountsRole || 'student';
         if (role !== 'student' && draft.some((r) => !r.teamId)) throw new Error('有账号还没选团队');
         state.accountsBusy = true;
@@ -1480,6 +1498,11 @@
       } else if (action === 'revoke-invite') {
         if (!window.confirm('撤销后此邀请码不能继续注册，已经注册的账号不受影响。确定撤销吗？')) return;
         await rpc('campus_revoke_invite', { p_invite_id: button.dataset.id }); await render(); notify('邀请码已撤销');
+      } else if (action === 'delete-invite') {
+        if (!window.confirm('删除这条已撤销的邀请码记录？已经注册的账号和绑定关系会保留。')) return;
+        await rpc('campus_delete_revoked_invite', { p_invite_id: button.dataset.id });
+        await render();
+        notify('已删除邀请码记录');
       } else if (action === 'admin-grant-team') {
         state.adminTeamId = button.dataset.team || '';
         state.adminLookup = null;
@@ -1537,7 +1560,6 @@
         await render();
         if (had) notify('已取消，未写入任何授权');
       } else if (action === 'export-report') await exportReport(state.reportClass || '');
-      else if (action === 'export-class') await exportReport(button.dataset.class || state.reportClass || '');
       else if (action === 'export-missing') await exportMissing();
       else if (action === 'apply-report') { const a = document.querySelector('[data-act="report-start"]'), b = document.querySelector('[data-act="report-end"]'), c = document.querySelector('[data-act="report-class"]'); state.reportStart = a && a.value || today(); state.reportEnd = b && b.value || today(); state.reportClass = c && c.value || ''; await render(); }
       else if (action === 'reset-report-range') { state.reportStart = today(); state.reportEnd = today(); await render(); }
@@ -1579,9 +1601,10 @@
     } else if (target.matches('[data-act="invite-code"]')) {
       await lookupInvite(target.value);
     } else if (target.matches('[data-act="accounts-team"]')) {
+      if (state.accountsBusy) return;
       const idx = Number(target.dataset.idx);
       const row = (state.accountsDraft || [])[idx];
-      if (row) { row.teamId = target.value || ''; row.note = ''; }
+      if (row && row.status !== 'done') { row.teamId = target.value || ''; row.note = ''; }
       await render();
     } else if (target.matches('[data-act="change-team"]')) {
       if (await switchTeam(target.value)) await render();

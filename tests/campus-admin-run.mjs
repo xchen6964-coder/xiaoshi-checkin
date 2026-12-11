@@ -166,12 +166,12 @@ try {
   await setSelect('#invite_type', 'teacher');
   const teacherState = await ev(`(() => {
     const f = document.querySelector('.invite-team-field');
-    const s = document.getElementById('invite_team');
+    const boxes = [...f.querySelectorAll('input[name="team_ids"]')];
     const w = document.querySelector('[data-invite-team-warning]');
-    return { fieldHidden: f.classList.contains('hidden'), disabled: s.disabled, required: s.required, value: s.value,
+    return { fieldHidden: f.classList.contains('hidden'), boxes: boxes.length, allEnabled: boxes.every(b => !b.disabled),
       warning: w ? !w.hidden : false, warningText: w ? w.textContent : '' };
   })()`);
-  check('教师码显示团队选择并标为必选', !teacherState.fieldHidden && !teacherState.disabled && teacherState.required, JSON.stringify(teacherState));
+  check('教师码显示团队多选区域，空团队时没有可选项', !teacherState.fieldHidden && teacherState.boxes === 0 && teacherState.allEnabled, JSON.stringify(teacherState));
   check('0 团队时显示新建团队引导', teacherState.warning && teacherState.warningText.includes('当前没有在用校园团队'), teacherState.warningText.slice(0, 60));
   await scrollTo('[data-invite-team-warning]');
   await shot('campus-admin-390-teacher-no-team');
@@ -183,10 +183,10 @@ try {
   await setSelect('#invite_type', 'student');
   const studentState = await ev(`(() => {
     const f = document.querySelector('.invite-team-field');
-    const s = document.getElementById('invite_team');
-    return { hidden: f.classList.contains('hidden'), disabled: s.disabled, required: s.required, value: s.value };
+    const boxes = [...f.querySelectorAll('input[name="team_ids"]')];
+    return { hidden: f.classList.contains('hidden'), allDisabled: boxes.every(b => b.disabled), checked: boxes.filter(b => b.checked).length };
   })()`);
-  check('切回学生码清空团队值并移除 required', studentState.hidden && studentState.disabled && studentState.required === false && studentState.value === '', JSON.stringify(studentState));
+  check('切回学生码隐藏并清空团队多选', studentState.hidden && studentState.allDisabled && studentState.checked === 0, JSON.stringify(studentState));
 
   // 新建空团队。
   await click('[data-view="teams"]');
@@ -254,7 +254,7 @@ try {
   await setSelect('#admin_grant_team', await ev(`document.querySelector('#admin_grant_team option[value]:not([value=""])').value`));
   await setInput('#admin_leader_account', 'unknown@example.cn');
   await submit('admin-lookup-leader');
-  check('账号不存在给出明确提示', await waitFor(() => ev(`(document.querySelector('#admin-authorize-leader .error')||{}).textContent.includes('没有找到这个已注册邮箱账号')`)));
+  check('账号不存在给出明确提示', await waitFor(() => ev(`(document.querySelector('#admin-authorize-leader .error')||{}).textContent.includes('没有找到这个已注册账号')`)));
   check('账号不存在保留输入草稿', await ev(`document.getElementById('admin_leader_account').value === 'unknown@example.cn'`));
   check('账号不存在不写授权', !(await calls()).some((x) => x.name === 'campus_admin_authorize_leader' && x.params.p_email === 'unknown@example.cn'));
   await hideToast();
@@ -271,12 +271,12 @@ try {
   await click('[data-view="invites"]');
   await waitFor(() => ev(`document.body.textContent.includes('创建邀请码')`));
   await setSelect('#invite_type', 'teacher');
-  const firstTeam = await ev(`document.querySelector('#invite_team option[value]:not([value=""])').value`);
-  await setSelect('#invite_team', firstTeam);
+  const firstTeam = await ev(`document.querySelector('[data-invite-teams] input[name="team_ids"]').value`);
+  await click('[data-invite-teams] input[name="team_ids"]');
   await submit('issue-invite');
   check('教师邀请码成功生成', await waitFor(() => ev(`document.getElementById('campus-toast').textContent.includes('邀请码已生成')`)));
   let issue = (await calls()).filter((x) => x.name === 'campus_issue_invite').pop();
-  check('教师码提交绑定团队', Boolean(issue) && issue.params.p_type === 'teacher' && issue.params.p_team_id === firstTeam, JSON.stringify(issue && issue.params));
+  check('教师码提交绑定团队数组', Boolean(issue) && issue.params.p_type === 'teacher' && issue.params.p_team_id === null && issue.params.p_team_ids?.length === 1 && issue.params.p_team_ids[0] === firstTeam, JSON.stringify(issue && issue.params));
   await setSelect('#invite_type', 'student');
   await submit('issue-invite');
   await waitFor(() => ev(`document.getElementById('campus-toast').textContent.includes('邀请码已生成')`));
