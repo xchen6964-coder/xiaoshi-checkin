@@ -647,6 +647,31 @@
     return `<section class="card"><div class="card-head"><h2>今日打卡任务</h2><span class="pill pill-muted">${myItems.length} 项</span></div>${myItems.length ? cards : '<div class="empty">今天没有需要打卡的任务。</div>'}</section>`;
   }
 
+  // 团队动态的全员完成情况：列出当天所有子任务，√ 表示已完成。
+  function renderCompletionMatrix(ctx) {
+    const plans = (ctx.boardPlans || []).filter((p) => p.state === 'active' && p.starts_on <= ctx.day);
+    const items = plans.flatMap((p) => (ctx.boardItemsByPlan[p.id] || []))
+      .filter((it) => (it.weekdays || []).includes(isoWeekday(ctx.day)));
+    const roster = (ctx.rosterStudents && ctx.rosterStudents.length)
+      ? ctx.rosterStudents
+      : ctx.members.filter((m) => m.role === 'student');
+    const seen = new Set();
+    const people = roster.filter((m) => { if (seen.has(m.profile_id)) return false; seen.add(m.profile_id); return true; })
+      .map((m) => ({ id: m.profile_id, name: (ctx.profileById[m.profile_id] && ctx.profileById[m.profile_id].display_name) || m.display_name || '学生' }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN'));
+    if (!items.length) return `<section class="card"><div class="card-head"><h2>全员完成情况</h2></div><div class="empty">今天没有需要打卡的任务。</div></section>`;
+    const head = items.map((it) => `<th class="matrix-col">${esc(it.title)}</th>`).join('');
+    const body = people.map((p) => {
+      const cells = items.map((it) => {
+        const done = ctx.checkinByKey[`${it.id}:${p.id}:${ctx.day}`];
+        return `<td class="matrix-cell">${done ? '<span class="matrix-done" title="已完成">√</span>' : '<span class="matrix-miss">·</span>'}</td>`;
+      }).join('');
+      const doneCount = items.filter((it) => ctx.checkinByKey[`${it.id}:${p.id}:${ctx.day}`]).length;
+      return `<tr><th class="matrix-name">${esc(p.name)}</th>${cells}<td class="matrix-cell matrix-total">${doneCount}/${items.length}</td></tr>`;
+    }).join('');
+    return `<section class="card"><div class="card-head"><h2>全员完成情况</h2><span class="pill pill-muted">${items.length} 项 · ${people.length} 人</span></div><div class="table-wrap matrix-wrap"><table class="table matrix-table"><thead><tr><th class="matrix-name">姓名</th>${head}<th class="matrix-col">完成</th></tr></thead><tbody>${body || '<tr><td colspan="' + (items.length + 2) + '"><div class="empty">团队里还没有学生。</div></td></tr>'}</tbody></table></div><p class="help">√ 表示当天该项已完成；点「·」的位置不跳转，只做查看。</p></section>`;
+  }
+
   async function renderDashboard() {
     const role = state.profile && state.profile.account_type;
     if (state.systemAdmin && !state.profile) return `<div class="card"><h2>系统管理员</h2><p class="help">管理员账号可管理三类邀请码和校园团队。</p><button class="btn btn-primary" data-act="navigate" data-view="invites">打开邀请码管理</button></div>`;
@@ -659,7 +684,7 @@
     const students = (ctx.rosterStudents && ctx.rosterStudents.length) ? ctx.rosterStudents : ctx.members.filter((m) => m.role === 'student');
     if (role === 'student') {
       const myChecks = ctx.checkins.filter((c) => c.profile_id === state.profile.id && c.checkin_date === ctx.day);
-      return `${pageHead(ctx.team.name, `${ctx.day}`, `<button class="btn" data-act="navigate" data-view="join">加入班级</button>`)}${statsCards([{ value: students.length, label: '团队学员人数' }, { value: `${progress.done} / ${progress.expected}`, label: '今日任务' }, { value: pct(progress.done, progress.expected), label: '团队完成率' }, { value: students.length - new Set(myChecks.map((c) => c.profile_id)).size, label: '今日未完成人数' }])}<div class="grid-2">${renderMemberDirectory(ctx)}<section class="card"><div class="card-head"><h2>最近打卡</h2></div>${renderRecentCheckins(ctx, 5, '还没有人打卡')}</section></div>`;
+      return `${pageHead(ctx.team.name, `${ctx.day}`, `<button class="btn" data-act="navigate" data-view="join">加入班级</button>`)}${statsCards([{ value: students.length, label: '团队学员人数' }, { value: `${progress.done} / ${progress.expected}`, label: '今日任务' }, { value: pct(progress.done, progress.expected), label: '团队完成率' }, { value: students.length - new Set(myChecks.map((c) => c.profile_id)).size, label: '今日未完成人数' }])}${renderCompletionMatrix(ctx)}<div class="grid-2" style="margin-top:12px">${renderMemberDirectory(ctx)}<section class="card"><div class="card-head"><h2>最近打卡</h2></div>${renderRecentCheckins(ctx, 5, '还没有人打卡')}</section></div>`;
     }
     const roleLabel = role === 'teacher' ? '老师' : '校园团队负责人';
     const planRows = progress.rows.map((r) => `<tr><td><strong>${esc(r.plan.title)}</strong><div class="subtle">${(r.items || []).length} 项子打卡</div></td><td>${esc(planScopeName(r.plan, ctx))}</td><td>${r.expected}</td><td>${r.done}</td><td>${r.missing}</td><td>${progressBar(r.done, r.expected)}</td><td><button class="btn btn-sm" data-act="navigate" data-view="reports">查看统计</button></td></tr>`).join('');
@@ -711,8 +736,7 @@
   async function renderPhotos() {
     if (!state.team) return selectTeamBanner('团队图片', '查看团队成员公开的图片打卡');
     const ctx = await teamContext();
-    const cards = renderRecentCheckins(ctx, 100);
-    return `${pageHead('打卡', `${ctx.team.name}`)}${renderStudentTasks(ctx)}<section class="card"><div class="card-head"><h2>最近打卡</h2></div>${cards}</section>`;
+    return `${pageHead('打卡', `${ctx.team.name}`)}${renderStudentTasks(ctx)}`;
   }
 
   function adminTypeText(type) {
