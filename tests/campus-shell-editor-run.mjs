@@ -5,7 +5,7 @@ import {spawn} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
 
 const browser='C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
-const html=pathToFileURL(process.cwd()+'/deliverables/小事打卡校园版-手机适配项目空壳-20261211.html').href;
+const html=pathToFileURL(process.cwd()+'/deliverables/小事打卡校园版-手机适配项目空壳-20261212.html').href;
 const tmpBase=path.resolve('.workbuddy/tmp');
 fs.mkdirSync(tmpBase,{recursive:true});
 const profile=fs.mkdtempSync(path.join(tmpBase,'campus-editor-check-'));
@@ -35,7 +35,7 @@ try{
  await send('Page.enable');await send('Runtime.enable');await send('Network.enable');await send('Network.setCacheDisabled',{cacheDisabled:true});
  await send('Page.navigate',{url:html});await sleep(2300);
  const ready=await evaluate(`(()=>({ready:[...document.querySelectorAll('iframe')].filter(f=>f.contentWindow.__demoReady).length,count:document.querySelectorAll('iframe').length,editing:window.__shell?.editing(),single:UIKit?.isSingleOn()}))()`);
- check('21 个页面和交互样例均加载',ready.count===21&&ready.ready===21&&ready.editing===false,ready);
+ check('22 个页面和交互样例均加载',ready.count===22&&ready.ready===22&&ready.editing===false,ready);
  const before=await evaluate(`(()=>{const p=document.getElementById('screen-0'),w=p.querySelector('iframe').contentWindow;return {view:w.__DEMO_APP__?.state.view,role:w.__DEMO_APP__?.state.accountsRole,action:w.document.querySelector('[data-act="accounts-role"][data-role="teacher"]')?.dataset.act,caption:w.document.querySelector('[data-act="accounts-role"][data-role="teacher"]')?.textContent.trim()}})()`);
  check('批量建号页存在角色切换按钮',before.view==='accounts'&&before.action==='accounts-role',before);
  await evaluate(`UIKit.setSingle(true,document.getElementById('screen-0'))`);

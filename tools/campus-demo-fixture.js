@@ -21,6 +21,10 @@
   const result = data => ({ data, error: null });
   const failure = message => ({ data: null, error: new Error(message) });
   const overview = () => data.campus_teams.map(t => ({ ...t, leader_count: 1, current_leader_count: 1, pending_leader_count: 0, leaders: [{ display_name: '陈老师', status: 'current' }], leader_names: ['陈老师'], student_count: 2, teacher_count: 1 }));
+  const directoryRows = teamId => data.campus_team_members.filter(m => m.team_id === teamId && m.active).map(m => {
+    const p = data.campus_profiles.find(x => x.id === m.profile_id) || {};
+    return { profile_id: m.profile_id, display_name: p.display_name || '成员', role: m.role, class_id: null };
+  });
   client.auth.getSession = async () => result({ session: signedIn ? { user } : null });
   client.auth.signUp = async ({ email }) => { signedIn = true; user = { id: 'demo-auth-' + (++serial), email }; return result({ user, session: { user } }); };
   client.auth.signInWithPassword = async () => { signedIn = true; return result({ user, session: { user } }); };
@@ -35,6 +39,30 @@
     if (name === 'campus_my_flags') return result({ login_name: role === 'student' ? 'zs001' : 'linls', must_change_password: false });
     if (name === 'campus_admin_team_overview') return window.__demoFailOverview ? failure('网络连接中断，请重试') : result(overview());
     if (name === 'campus_admin_teams') return result(overview());
+    if (name === 'campus_team_member_directory') {
+      const rows = directoryRows(params.p_team_id);
+      return result(role === 'admin' || role === 'teacher' || role === 'leader' || data.campus_teams.find(t => t.id === params.p_team_id)?.student_staff_visible
+        ? rows : rows.filter(m => m.role === 'student'));
+    }
+    if (name === 'campus_team_member_count') return result(directoryRows(params.p_team_id).length);
+    if (name === 'campus_admin_set_member_visibility') {
+      const team = data.campus_teams.find(t => t.id === params.p_team_id);
+      if (!team) return failure('team_not_found');
+      team.student_staff_visible = !!params.p_visible;
+      return result({ team_id: team.id, student_staff_visible: team.student_staff_visible });
+    }
+    if (name === 'campus_admin_account_directory') {
+      let rows = data.campus_profiles.map(p => {
+        const member = data.campus_team_members.find(m => m.profile_id === p.id && m.active);
+        const team = member && data.campus_teams.find(t => t.id === member.team_id);
+        return { profile_id:p.id, display_name:p.display_name, login_name:p.login_name || (p.id === 'p-s1' ? 'zs001' : p.id === 'p-s2' ? 'lsy001' : p.id === 'p-t1' ? 'linls' : ''), account_type:p.account_type, must_change_password:false, team_id:team?.id || null, team_name:team?.name || null, team_code:team?.team_code || null, class_id:null, class_name:null };
+      });
+      if (params.p_search) rows = rows.filter(r => r.display_name?.includes(params.p_search) || r.login_name?.includes(params.p_search));
+      if (params.p_team_id) rows = rows.filter(r => r.team_id === params.p_team_id);
+      if (params.p_class_id) rows = rows.filter(r => r.class_id === params.p_class_id);
+      return result(rows);
+    }
+    if (name === 'campus_admin_reset_password') return result({ temporary_password: 'demoTemp1234' });
     if (name === 'campus_login_available') {
       if (window.__demoLoginDelay) await window.__demoLoginDelay();
       window.__demoAccountCalls.push(params.p_login);
@@ -51,7 +79,8 @@
     }
     if (name === 'campus_issue_invite') {
       const code = String(600000 + (++serial));
-      const invite = { id: 'inv-' + serial, code, invite_type: params.p_type, team_id: params.p_team_ids?.[0] || params.p_team_id || null, team_ids: params.p_team_ids || [], max_uses: params.p_max_uses, used_count: 0, created_at: now(), revoked_at: null, expires_at: params.p_expires_at || null };
+      const teamIds = params.p_type === 'teacher' ? data.campus_teams.filter(t => !t.hidden).map(t => t.id) : params.p_type === 'team_leader' ? [params.p_team_id].filter(Boolean) : [];
+      const invite = { id: 'inv-' + serial, code, invite_type: params.p_type, team_id: teamIds[0] || null, team_ids: teamIds, max_uses: params.p_max_uses, used_count: 0, created_at: now(), revoked_at: null, expires_at: params.p_expires_at || null };
       data.campus_invite_codes.push(invite);
       return result({ ...invite, type: invite.invite_type });
     }

@@ -314,6 +314,19 @@ window.addEventListener('unhandledrejection', function (e) { window.__errors.pus
       calls.rpc.push([name, params]);
       if (name === 'campus_my_context') return { data: myContext(), error: null };
       if (name === 'campus_team_context') return { data: teamContext(params.p_team_id), error: null };
+      if (name === 'campus_team_member_directory') {
+        const rows = teamContext(params.p_team_id).members;
+        const t = data.campus_teams.find((x) => x.id === params.p_team_id);
+        const visible = identityOverride?.system_admin || ['teacher','team_leader'].includes(data.campus_profiles.find(p => p.auth_uid === sessionUser.id)?.account_type) || t?.student_staff_visible;
+        return { data: visible ? rows : rows.filter(m => m.role === 'student'), error: null };
+      }
+      if (name === 'campus_team_member_count') return { data: teamContext(params.p_team_id).members.length, error: null };
+      if (name === 'campus_admin_set_member_visibility') {
+        const t = data.campus_teams.find((x) => x.id === params.p_team_id);
+        if (!t) return { data: null, error: new Error('team_not_found') };
+        t.student_staff_visible = !!params.p_visible;
+        return { data: { team_id: t.id, student_staff_visible: t.student_staff_visible }, error: null };
+      }
       if (name === 'campus_lookup_team_code') {
         lookupCode = params && params.p_code;
         const t = data.campus_teams.find((x) => x.team_code === (params.p_code || '').toUpperCase());

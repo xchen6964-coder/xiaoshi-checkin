@@ -62,6 +62,7 @@ node tests/campus-admin-run.mjs    # 35 项：真实 campus.js 页面 + 假后�
 | 16 | `16-campus-invite-teams.sql` | 教师邀请码一码多团队：`team_ids` 数组、`campus_issue_invite` 收数组、`campus_invite_public_info`、`campus_register_with_invite` 支持选团队 |
 | 17 | `17-campus-teacher-today.sql` | 批量建的教师当天可用：把触发器写的次日成员周期提前到今天（负责人仍次日） |
 | 18 | `18-campus-short-codes.sql` | 团队代号缩为 3 位数字、邀请码改为 6 位数字；旧团队代号经私有别名表兼容，旧邀请码、账号和成员关系保留；已撤销邀请码可由管理员删除其记录；教师注册后一次加入邀请码绑定的全部团队并在基线有效时当天可见 |
+| 19 | `19-campus-members-directory.sql` | 学生入队当日可见任务；学生默认只看学生成员、管理员可逐队开放老师/负责人名单；负责人邀请码绑定空团队，旧式无团队负责人码继续兼容；教师码不选队并自动加入所有在用团队；新增管理员账号目录/重置密码，并在数据库端限制负责人只能布置本队任务 |
 
 首次开通时，部署维护人需把已登录的系统管理员 Auth UID 手动加入受保护的管理员表；不要给前端 service key：
 
@@ -140,3 +141,9 @@ on conflict (auth_uid) do nothing;
 教师持多团队邀请码登记后，会自动加入其中全部在用团队，无需选择团队。若统计基线已启用，新成员的教师周期在当天开始；已隐藏团队导致整笔登记拒绝，不留下半成品账号关系。负责人原来的次日生效规则不变。
 
 本地完整回归：`node sql/verify-campus-short-codes.mjs`（28 项，使用 PGlite 执行原脚本并重跑验证幂等、旧数据兼容、新码格式、教师当天上下文、管理员删除权限及容量边界；不连接线上）。
+
+### 19 号脚本（成员名单、账号管理和团队任务权限）
+
+`19` 在 `18` 之后执行。本地脚本 `node sql/verify-campus-members-directory.mjs` 覆盖幂等执行、新增/替换 RPC 的权限与安全属性、学生当天加入、团队人数、默认/授权成员名单、教师码自动加入全部在用团队、负责人码绑定空团队、次日生效和旧负责人码兼容、账号目录不泄漏 Auth 密码哈希、重置密码及负责人任务范围（10 项）。`node sql/verify-campus-short-codes.mjs` 仍需通过，保证 18 号脚本和原有邀请/账号关系无回归。
+
+统计 CSV 的本地浏览器验收使用 `node tests/campus-history-run.mjs`：检查整段分页导出、含历史事实和基线完整性列、报表明细读取失败时不生成半份文件。该验收通过不等于线上数据环境已验证；本轮未连接线上 Supabase。

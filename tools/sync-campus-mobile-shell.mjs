@@ -6,7 +6,7 @@ import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const file = path.join(root, 'deliverables/小事打卡校园版-手机适配项目空壳-20261211.html');
+const file = path.join(root, 'deliverables/小事打卡校园版-手机适配项目空壳-20261212.html');
 const read = name => fs.readFileSync(path.join(root, name), 'utf8');
 const old = fs.readFileSync(file, 'utf8');
 const begin = old.indexOf('(function(){const runtime=');
@@ -17,7 +17,7 @@ if (sep < 0) throw new Error('空壳页面清单缺失');
 const runtime = JSON.parse(old.slice(rs, sep));
 const ss = sep + ',screens='.length, se = old.indexOf('];', ss) + 1;
 const screens = JSON.parse(old.slice(ss, se));
-if (screens.length !== 21) throw new Error('页面清单应为 21 屏');
+if (screens.length !== 22) throw new Error('页面清单应为 22 屏');
 const decode = s => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&#x27;/gi, "'").replace(/&amp;/g, '&');
 for (const tag of old.matchAll(/<iframe\b[^>]*\bdata-demo="[^"]+"[^>]*>/g)) {
   const attr = tag[0].match(/\bsrcdoc="([\s\S]*?)"/);

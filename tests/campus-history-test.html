@@ -90,6 +90,12 @@ window.addEventListener('unhandledrejection', function (e) { window.__errors.pus
         ],
         classes: [{ id: 'c1', name: '甲班', class_code: 'C1' }]
       }, error: null };
+      if (name === 'campus_team_member_directory') return { data: [
+        { profile_id: 'p-t', display_name: '老师甲', role: 'teacher', class_id: null },
+        { profile_id: 'p-a', display_name: '学生甲', role: 'student', class_id: 'c1' },
+        { profile_id: 'p-b', display_name: '学生乙', role: 'student', class_id: 'c1' }
+      ], error: null };
+      if (name === 'campus_team_member_count') return { data: 3, error: null };
       if (name === 'campus_team_roster') return { data: [{ profile_id: 'p-a', display_name: '学生甲', class_id: 'c1' }, { profile_id: 'p-b', display_name: '学生乙', class_id: 'c1' }], error: null };
       if (name === 'campus_task_board') return { data: [{
         id: 'plan1', team_id: 't1', title: '每日阅读', scope: 'team', class_id: null, starts_on: YESTERDAY, state: 'active',
@@ -106,7 +112,12 @@ window.addEventListener('unhandledrejection', function (e) { window.__errors.pus
       if (name === 'campus_report_rows') {
         calls.reportRows += 1;
         if (calls.fail) return { data: null, error: new Error('simulated_page_error') };
-        let out = rows();
+        let out = window.__fake.calls.largeRows ? Array.from({ length: 1100 }, (_, i) => ({
+          row_date: TODAY, row_key: 'e:bulk:' + String(i).padStart(4, '0'), kind: 'done',
+          profile_id: 'p-a', display_name: '学生甲', class_id: 'c1', class_name: '甲班',
+          task_plan_id: 'plan1', task_item_id: 'item1', task_title: '每日阅读', item_title: '阅读 20 分钟',
+          state: 'on_time', late_seconds: 0, submitted_at: NOW, complete: true
+        })) : rows();
         if (params.p_kind) out = out.filter((r) => r.kind === params.p_kind);
         if (params.p_cursor_date) out = out.filter((r) => (r.row_date + '|' + r.row_key) > (params.p_cursor_date + '|' + params.p_cursor_key));
         return { data: out.slice(0, params.p_page_size || 200), error: null };
@@ -182,6 +193,17 @@ window.addEventListener('unhandledrejection', function (e) { window.__errors.pus
       ok('CSV 含基线前事实与完整记录', csv.length === 4 && csv.slice(1).some((r) => r[7] === '历史不完整') && csv.slice(1).some((r) => r[7] === '完整'), csv.length + ' 行');
       ok('CSV 基线前事实不被补成未完成', csv.slice(1).filter((r) => r[7] === '历史不完整').every((r) => r[4] === '基线前事实'));
     } finally { cap.restore(); }
+
+    window.__fake.calls.largeRows = true;
+    const largeCap = capture();
+    try {
+      const before = largeCap.blobs.length;
+      click($('[data-act="export-report"]'));
+      const got = await waitFor(() => largeCap.blobs.length > before);
+      const largeText = got ? await largeCap.blobs[largeCap.blobs.length - 1].text() : '';
+      const largeCsv = parseCsv(largeText);
+      ok('超过 500 行时继续分页并完整导出 1100 条', largeCsv.length === 1101, 'CSV 行数 ' + Math.max(0, largeCsv.length - 1));
+    } finally { largeCap.restore(); window.__fake.calls.largeRows = false; }
 
     click($('[data-view="tasks"]'));
     const taskReady = await waitFor(() => Boolean($('[data-act="edit-plan"]')));
