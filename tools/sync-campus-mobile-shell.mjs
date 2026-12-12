@@ -62,6 +62,23 @@ const htmlFunction = [
   '}\n'
 ].join('\n');
 next = next.slice(0, hs) + htmlFunction + next.slice(he);
+// 交付时直接进入本次改动，完整页面仍保留在页面目录中。
+const changedScreens = [
+  { role: 'student', view: 'dashboard', label: '学生团队动态' },
+  { role: 'student', view: 'photos', label: '学生打卡' }
+].map(change => {
+  const screen = screens.find(s => s.role === change.role && s.view === change.view);
+  if (!screen) throw new Error('本次改动页面缺失：' + change.view);
+  return { ...screen, label: change.label };
+});
+const shortcutRegion = /(<div class="no-drag project-shortcuts"><strong>本次改动<\/strong>)[\s\S]*?(<span class="preview-label">)/;
+if (!shortcutRegion.test(next)) throw new Error('本次改动快捷区缺失');
+next = next.replace(shortcutRegion, (_, start, end) => start + changedScreens.map(s =>
+  `<button data-act="shell-jump" data-target="${s.id}">${s.label}</button>`
+).join('') + end);
+const defaultPage = /UIKit\.setSingle\(true,document\.getElementById\((?:screens\[0\]\.id|["']screen-\d+["'])\)\)/;
+if (!defaultPage.test(next)) throw new Error('默认页面入口缺失');
+next = next.replace(defaultPage, `UIKit.setSingle(true,document.getElementById(${JSON.stringify(changedScreens[0].id)}))`);
 for (const part of next.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/gi)) {
   if (!part[1].includes('application/json')) new vm.Script(part[2]);
 }
