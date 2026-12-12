@@ -631,6 +631,22 @@
     return '<section class="card member-directory"><div class="card-head"><h2>' + esc(ctx.team.name) + ' · 团队动态</h2><span class="pill">' + (ctx.directoryError ? '—' : Number(ctx.directoryCount ?? rows.length) + ' 人') + '</span></div>' + contents + '</section>';
   }
 
+  // 学生当天要打卡的任务只出现在「打卡」页；「团队动态」不再重复列任务。
+  function renderStudentTasks(ctx) {
+    const myPlans = (ctx.boardPlans || []).filter((p) => p.state === 'active' && p.starts_on <= ctx.day);
+    const myItems = myPlans.flatMap((p) => (ctx.boardItemsByPlan[p.id] || [])).filter((it) => (it.weekdays || []).includes(isoWeekday(ctx.day)));
+    const cards = myItems.map((item) => {
+      const plan = ctx.boardPlanById[item.task_plan_id] || ctx.planById[item.task_plan_id];
+      const done = ctx.checkinByKey[`${item.id}:${state.profile.id}:${ctx.day}`];
+      const needPhoto = item.requires_photo !== false;
+      const action = needPhoto
+        ? `<button class="btn btn-sm btn-primary" data-act="open-checkin" data-item="${item.id}">上传图片</button>`
+        : `<button class="btn btn-sm btn-primary" data-act="complete-checkin" data-item="${item.id}">完成</button>`;
+      return `<div class="task-item-row"><div><strong>${esc(item.title)}</strong><div class="task-meta-lines"><span>${esc(plan && plan.title)} · ${esc(timeLabel(item.deadline_time))} 截止</span><span>周${(item.weekdays || []).map((n) => WEEK[n - 1]).join('、')}${needPhoto ? '' : ' · 无需图片'}</span></div></div>${done ? `<span class="pill ${done.state === 'late' ? 'pill-warn' : ''}">${done.state === 'late' ? '补交 ' + fmtDuration(done.late_seconds) : '已打卡'}</span>` : action}</div>`;
+    }).join('');
+    return `<section class="card"><div class="card-head"><h2>今日打卡任务</h2><span class="pill pill-muted">${myItems.length} 项</span></div>${myItems.length ? cards : '<div class="empty">今天没有需要打卡的任务。</div>'}</section>`;
+  }
+
   async function renderDashboard() {
     const role = state.profile && state.profile.account_type;
     if (state.systemAdmin && !state.profile) return `<div class="card"><h2>系统管理员</h2><p class="help">管理员账号可管理三类邀请码和校园团队。</p><button class="btn btn-primary" data-act="navigate" data-view="invites">打开邀请码管理</button></div>`;
@@ -642,15 +658,8 @@
     const progress = await currentExpected(ctx);
     const students = (ctx.rosterStudents && ctx.rosterStudents.length) ? ctx.rosterStudents : ctx.members.filter((m) => m.role === 'student');
     if (role === 'student') {
-      const myPlans = (ctx.boardPlans || []).filter((p) => p.state === 'active' && p.starts_on <= ctx.day);
-      const myItems = myPlans.flatMap((p) => (ctx.boardItemsByPlan[p.id] || [])).filter((it) => (it.weekdays || []).includes(isoWeekday(ctx.day)));
       const myChecks = ctx.checkins.filter((c) => c.profile_id === state.profile.id && c.checkin_date === ctx.day);
-      const cards = myItems.map((item) => {
-        const plan = ctx.boardPlanById[item.task_plan_id] || ctx.planById[item.task_plan_id];
-        const done = ctx.checkinByKey[`${item.id}:${state.profile.id}:${ctx.day}`];
-        return `<div class="task-item-row"><div><strong>${esc(item.title)}</strong><div class="task-meta-lines"><span>${esc(plan && plan.title)} · ${esc(timeLabel(item.deadline_time))} 截止</span><span>周${(item.weekdays || []).map((n) => WEEK[n - 1]).join('、')}</span></div></div>${done ? `<span class="pill ${done.state === 'late' ? 'pill-warn' : ''}">${done.state === 'late' ? '补交 ' + fmtDuration(done.late_seconds) : '已打卡'}</span>` : `<button class="btn btn-sm btn-primary" data-act="open-checkin" data-item="${item.id}">上传图片</button>`}</div>`;
-      }).join('');
-      return `${pageHead(ctx.team.name, `${ctx.day}`, `<button class="btn" data-act="navigate" data-view="join">加入班级</button>`)}${statsCards([{ value: students.length, label: '团队学员人数' }, { value: `${progress.done} / ${progress.expected}`, label: '今日任务' }, { value: pct(progress.done, progress.expected), label: '团队完成率' }, { value: students.length - new Set(myChecks.map((c) => c.profile_id)).size, label: '今日未完成人数' }])}<div class="grid-2"><section class="card"><div class="card-head"><h2>卫生</h2><span class="pill">打卡</span></div>${myItems.length ? cards : '<div class="empty">今天没有需要打卡的任务。</div>'}</section>${renderMemberDirectory(ctx)}<section class="card"><div class="card-head"><h2>最近打卡</h2></div>${renderRecentCheckins(ctx, 5, '还没有人打卡')}</section></div>`;
+      return `${pageHead(ctx.team.name, `${ctx.day}`, `<button class="btn" data-act="navigate" data-view="join">加入班级</button>`)}${statsCards([{ value: students.length, label: '团队学员人数' }, { value: `${progress.done} / ${progress.expected}`, label: '今日任务' }, { value: pct(progress.done, progress.expected), label: '团队完成率' }, { value: students.length - new Set(myChecks.map((c) => c.profile_id)).size, label: '今日未完成人数' }])}<div class="grid-2">${renderMemberDirectory(ctx)}<section class="card"><div class="card-head"><h2>最近打卡</h2></div>${renderRecentCheckins(ctx, 5, '还没有人打卡')}</section></div>`;
     }
     const roleLabel = role === 'teacher' ? '老师' : '校园团队负责人';
     const planRows = progress.rows.map((r) => `<tr><td><strong>${esc(r.plan.title)}</strong><div class="subtle">${(r.items || []).length} 项子打卡</div></td><td>${esc(planScopeName(r.plan, ctx))}</td><td>${r.expected}</td><td>${r.done}</td><td>${r.missing}</td><td>${progressBar(r.done, r.expected)}</td><td><button class="btn btn-sm" data-act="navigate" data-view="reports">查看统计</button></td></tr>`).join('');
@@ -703,7 +712,7 @@
     if (!state.team) return selectTeamBanner('团队图片', '查看团队成员公开的图片打卡');
     const ctx = await teamContext();
     const cards = renderRecentCheckins(ctx, 100);
-    return `${pageHead('打卡任务', `${ctx.team.name}`)}<section class="card">${cards}</section>`;
+    return `${pageHead('打卡', `${ctx.team.name}`)}${renderStudentTasks(ctx)}<section class="card"><div class="card-head"><h2>最近打卡</h2></div>${cards}</section>`;
   }
 
   function adminTypeText(type) {
@@ -828,7 +837,8 @@
   }
   function taskItemEditor(item, index) {
     const days = (item.weekdays || []).map(Number);
-    return `<div class="form-item" data-task-item data-item-id="${esc(item.id || '')}"><div class="form-item-head"><span>子打卡 ${index + 1}</span><button class="btn btn-sm btn-danger" type="button" data-act="remove-task-item">移除</button></div><div class="form-item-grid"><div class="field" style="margin:0"><label>项目名称</label><input class="input" data-item-title required maxlength="120" value="${esc(item.title)}" placeholder="例如：俯卧撑"></div><div class="field" style="margin:0"><label>截止时间</label><input class="input" data-item-deadline type="time" required value="${esc(timeLabel(item.deadline_time) || '23:59')}"></div></div><div class="field" style="margin:9px 0 0"><label>每周打卡日</label><div class="weekday">${WEEK.map((d, i) => `<label><input type="checkbox" data-weekday value="${i + 1}" ${days.includes(i + 1) ? 'checked' : ''}>${d}</label>`).join('')}</div></div></div>`;
+    const needPhoto = item.requires_photo !== false;
+    return `<div class="form-item" data-task-item data-item-id="${esc(item.id || '')}"><div class="form-item-head"><span>子打卡 ${index + 1}</span><button class="btn btn-sm btn-danger" type="button" data-act="remove-task-item">移除</button></div><div class="form-item-grid"><div class="field" style="margin:0"><label>项目名称</label><input class="input" data-item-title required maxlength="120" value="${esc(item.title)}" placeholder="例如：俯卧撑"></div><div class="field" style="margin:0"><label>截止时间</label><input class="input" data-item-deadline type="time" required value="${esc(timeLabel(item.deadline_time) || '23:59')}"></div></div><div class="field" style="margin:9px 0 0"><label>每周打卡日</label><div class="weekday">${WEEK.map((d, i) => `<label><input type="checkbox" data-weekday value="${i + 1}" ${days.includes(i + 1) ? 'checked' : ''}>${d}</label>`).join('')}</div></div><div class="field" style="margin:9px 0 0"><label><input type="checkbox" data-item-photo ${needPhoto ? 'checked' : ''}> 需要提交图片</label><span class="help">勾上=必须上传 1–3 张图片；不勾=学生点一下「完成」即可，不用交图。</span></div></div>`;
   }
 
   async function renderInvites() {
@@ -1198,7 +1208,8 @@
         const rawItems = [...form.querySelectorAll('[data-task-item]')].map((row) => ({
           id: row.dataset.itemId || '', title: row.querySelector('[data-item-title]').value.trim(),
           deadline_time: row.querySelector('[data-item-deadline]').value,
-          weekdays: [...row.querySelectorAll('[data-weekday]:checked')].map((x) => Number(x.value))
+          weekdays: [...row.querySelectorAll('[data-weekday]:checked')].map((x) => Number(x.value)),
+          requires_photo: Boolean(row.querySelector('[data-item-photo]') && row.querySelector('[data-item-photo]').checked)
         }));
         if (!rawItems.length) throw new Error('任务至少需要一个子打卡项目');
         if (rawItems.some((item) => !item.title || !item.deadline_time || !item.weekdays.length)) throw new Error('请填写每项名称、截止时间和至少一个打卡日');
@@ -1623,6 +1634,15 @@
       else if (action === 'apply-report') { const a = document.querySelector('[data-act="report-start"]'), b = document.querySelector('[data-act="report-end"]'), c = document.querySelector('[data-act="report-class"]'); state.reportStart = a && a.value || today(); state.reportEnd = b && b.value || today(); state.reportClass = c && c.value || ''; await render(); }
       else if (action === 'reset-report-range') { state.reportStart = today(); state.reportEnd = today(); await render(); }
       else if (action === 'open-checkin') { state.checkinItemId = button.dataset.item; state.checkinDate = button.dataset.date || today(); state.pendingPhotos = []; state.view = 'submit-photo'; await render(); }
+      else if (action === 'complete-checkin') {
+        const itemId = button.dataset.item;
+        const day = button.dataset.date || today();
+        if (!itemId) throw new Error('任务不存在');
+        button.disabled = true;
+        const res = await rpc('campus_submit_checkin', { p_task_item_id: itemId, p_checkin_date: day, p_photos: [] });
+        await render();
+        notify(res && res.state === 'late' ? '已补交（超时记录已保存）' : '已完成', 4000);
+      }
       else if (action === 'cancel-checkin') { state.checkinItemId = null; state.pendingPhotos = []; state.view = 'dashboard'; await render(); }
       else if (action === 'submit-checkin') {
         const form = button.closest('form');
