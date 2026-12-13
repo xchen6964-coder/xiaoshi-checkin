@@ -71,7 +71,7 @@
       photo_count_invalid: '每次打卡需要上传 1 到 3 张图片', not_scheduled_day: '今天不在这项任务的打卡日内',
       checkin_window_closed: '补交时间已超过 24 小时', not_task_recipient: '这项任务没有分配给你',
       checkin_date_invalid: '打卡日期无效', task_not_active: '此任务已停止接收打卡',
-      not_system_admin: '当前账号没有系统管理员权限',
+      not_system_admin: '登录状态已变化或权限已失效，请重新登录后再试',
       invite_scope_invalid: '邀请码绑定范围不正确：教师码必须选择一个在用校园团队，学生码和负责人码不绑定团队。',
       team_name_invalid: '请输入 1–80 个字的校园团队名称',
       team_not_found: '没有找到这个校园团队',
@@ -227,7 +227,26 @@
     if (document.querySelector('.sheet-mask:not([hidden])')) return false;
     return true;
   }
+  // 多个标签页各自登录不同账号时，浏览器存储里只剩最后一个会话；
+  // 这里定期对齐一次，发现当前登录账号变了就重新解析身份，避免拿旧身份去调管理员接口。
+  async function syncSession() {
+    if (!cloud || !state.session) return false;
+    try {
+      const res = await cloud.auth.getSession();
+      const live = res && res.data && res.data.user ? res.data.user.id : '';
+      const cur = state.session && state.session.user ? state.session.user.id : '';
+      if (live !== cur) {
+        await resolveIdentity();
+        if (!state.session) state.view = 'login';
+        await render();
+        notify(live ? '已切换到当前浏览器登录的账号' : '登录已失效，请重新登录', 6000);
+        return true;
+      }
+    } catch (_) { /* 离线时忽略 */ }
+    return false;
+  }
   async function autoRefresh() {
+    if (await syncSession()) return;
     if (!canAutoRefresh()) return;
     const y = window.scrollY;
     await render();
@@ -1790,7 +1809,15 @@
         await render();
       }
     } catch (error) {
-      console.error('[campus click]', error); notify(errText(error), 4500);
+      console.error('[campus click]', error);
+      const msg = String((error && error.message) || error);
+      if (state.systemAdmin && /not_system_admin|jwt expired|PGRST301|invalid jwt|401/i.test(msg)) {
+        state.session = null; state.profile = null; state.systemAdmin = false; state.view = 'login';
+        await render();
+        notify('登录状态已失效，请重新登录', 6000);
+        return;
+      }
+      notify(errText(error), 4500);
     }
   }
 
