@@ -594,13 +594,15 @@
         state.directoryBusy = false;
       }
     }
-    const rows = state.directoryRows || [];
+    const rows = (state.directoryRows || []).filter((r) => !state.directoryType || r.account_type === state.directoryType);
     const teams = state.teams || [];
     const classRows = [...new Map((state.directoryAllRows || rows).filter(r => r.class_id).map(r => [r.class_id, r.class_name])).entries()];
     const table = rows.map((r) => '<tr><td>' + esc(r.display_name) + '</td><td class="code">' + esc(r.login_name || '—') + '</td><td>' + esc(roleText(r.account_type)) + '</td><td>' + esc(r.team_name || '—') + (r.team_code ? ' · ' + esc(r.team_code) : '') + '</td><td>' + esc(r.class_name || '—') + '</td><td class="muted">不可读取</td><td><button class="btn btn-sm" data-act="directory-reset-password" data-profile="' + r.profile_id + '">重置密码</button></td></tr>').join('');
     const teamOptions = teams.map((t) => '<option value="' + t.id + '" ' + (state.directoryTeam === t.id ? 'selected' : '') + '>' + esc(t.name) + ' · ' + esc(t.team_code) + '</option>').join('');
     const classOptions = classRows.map(([id, name]) => '<option value="' + id + '" ' + (state.directoryClass === id ? 'selected' : '') + '>' + esc(name) + '</option>').join('');
-    return pageHead('账号管理', '可按姓名、校园团队和班级搜索', '<button class="btn" data-act="navigate" data-view="accounts">批量建号</button>') + '<section class="card"><form data-form="directory-search"><div class="search-grid"><input class="input" name="search" value="' + esc(state.directorySearch || '') + '" placeholder="姓名或账号"><select class="select" name="team_id"><option value="">全部校园团队</option>' + teamOptions + '</select><select class="select" name="class_id"><option value="">全部班级</option>' + classOptions + '</select><button class="btn btn-primary" type="submit" data-act="form-submit">搜索</button></div></form><div class="notice notice-warn" style="margin-top:10px">密码只保存为不可逆哈希，管理员不能查看原密码；“重置密码”会生成一次性临时密码。</div></section><section class="card"><div class="card-head"><h2>账号列表</h2><span class="pill">' + rows.length + ' 条</span></div><div class="table-wrap"><table class="table"><thead><tr><th>姓名</th><th>账号</th><th>角色</th><th>校园团队</th><th>班级</th><th>密码</th><th>操作</th></tr></thead><tbody>' + (table || '<tr><td colspan="7"><div class="empty">请输入条件搜索账号。</div></td></tr>') + '</tbody></table></div></section>';
+    const typeOptions = [['', '全部角色'], ['student', '学生'], ['teacher', '教师'], ['team_leader', '团队负责人']]
+      .map(([v, label]) => '<option value="' + v + '" ' + ((state.directoryType || '') === v ? 'selected' : '') + '>' + label + '</option>').join('');
+    return pageHead('账号管理', '可按姓名、角色、校园团队和班级筛选', '<button class="btn" data-act="directory-export" ' + (rows.length ? '' : 'disabled') + '>导出 CSV</button><button class="btn" data-act="navigate" data-view="accounts">批量建号</button>') + '<section class="card"><form data-form="directory-search"><div class="search-grid"><input class="input" name="search" value="' + esc(state.directorySearch || '') + '" placeholder="姓名或账号"><select class="select" name="account_type" aria-label="按角色筛选">' + typeOptions + '</select><select class="select" name="team_id"><option value="">全部校园团队</option>' + teamOptions + '</select><select class="select" name="class_id"><option value="">全部班级</option>' + classOptions + '</select><button class="btn btn-primary" type="submit" data-act="form-submit">筛选</button></div></form><div class="notice notice-warn" style="margin-top:10px">密码只保存为不可逆哈希，管理员不能查看原密码；“重置密码”会生成一次性临时密码。导出的 CSV 不含密码。</div></section><section class="card"><div class="card-head"><h2>账号列表</h2><span class="pill">' + rows.length + ' 条</span></div><div class="table-wrap"><table class="table"><thead><tr><th>姓名</th><th>账号</th><th>角色</th><th>校园团队</th><th>班级</th><th>密码</th><th>操作</th></tr></thead><tbody>' + (table || '<tr><td colspan="7"><div class="empty">没有符合条件的账号。</div></td></tr>') + '</tbody></table></div></section>';
   }
 
   function renderAccounts() {
@@ -1311,7 +1313,7 @@
           ? '已保存，将于 ' + dateLabel(result.effective_on) + ' 00:00 生效；今天仍按原规则'
           : (form.dataset.plan ? '任务已更新' : '任务已发布'), 5000);
       } else if (type === 'directory-search') {
-        state.directorySearch = String(data.get('search') || '').trim(); state.directoryTeam = String(data.get('team_id') || ''); state.directoryClass = String(data.get('class_id') || ''); state.directoryRows = await rpc('campus_admin_account_directory', { p_search: state.directorySearch || null, p_team_id: state.directoryTeam || null, p_class_id: state.directoryClass || null }); state.view = 'directory'; await render();
+        state.directorySearch = String(data.get('search') || '').trim(); state.directoryType = String(data.get('account_type') || ''); state.directoryTeam = String(data.get('team_id') || ''); state.directoryClass = String(data.get('class_id') || ''); state.directoryRows = await rpc('campus_admin_account_directory', { p_search: state.directorySearch || null, p_team_id: state.directoryTeam || null, p_class_id: state.directoryClass || null }); state.view = 'directory'; await render();
       } else if (type === 'issue-invite') {
         const inviteType = String(data.get('type') || 'student');
         const maxUses = Number(data.get('max_uses'));
@@ -1601,6 +1603,20 @@
           ...rows.map((r) => [r.name, r.login, '123456', roleLabel(r.role || 'student'), teamName(r.teamId)])
         ]);
         notify(`已导出 ${rows.length} 个账号`);
+      } else if (action === 'directory-export') {
+        const rows = (state.directoryRows || []).filter((r) => !state.directoryType || r.account_type === state.directoryType);
+        if (!rows.length) throw new Error('当前筛选没有账号可导出');
+        const label = ({ student: '学生', teacher: '教师', team_leader: '团队负责人' })[state.directoryType] || '全部';
+        const head = ['姓名', '账号', '角色', '校园团队', '班级'];
+        const body = rows.map((r) => [
+          r.display_name || '',
+          r.login_name || '',
+          roleText(r.account_type),
+          r.team_name ? r.team_name + (r.team_code ? ' · ' + r.team_code : '') : '',
+          r.class_name || ''
+        ]);
+        downloadCsv('账号列表-' + label + '-' + today().replace(/-/g, '') + '.csv', [head, ...body]);
+        notify(`已导出 ${rows.length} 个账号（${label}），不含密码`);
       } else if (action === 'directory-reset-password') {
         if (state.directoryBusy) return; state.directoryBusy = true; try { const r = await rpc('campus_admin_reset_password', { p_profile_id: button.dataset.profile }); await render(); notify('临时密码：' + r.temporary_password, 12000); } finally { state.directoryBusy = false; }
       } else if (action === 'logout') {
