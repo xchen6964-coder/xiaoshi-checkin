@@ -213,6 +213,34 @@
   }
   function safeGet(key) { try { return localStorage.getItem(key); } catch (_) { return null; } }
   function safeSet(key, value) { try { localStorage.setItem(key, value); } catch (_) { /* session remains usable */ } }
+  // 自动刷新：别人改了任务/打卡后，前台页面最多 60 秒自己更新；切回页面立即刷一次。
+  // 输入中、编辑任务、上传打卡、弹层打开、正在请求时一律跳过，避免打断。
+  let autoRefreshTimer = null;
+  function canAutoRefresh() {
+    if (!state.session || state.busy) return false;
+    if (document.visibilityState !== 'visible') return false;
+    if (state.view === 'login' || state.view === 'register' || state.view === 'forgot' || state.view === 'unregistered') return false;
+    if (state.view === 'password' || state.view === 'submit-photo') return false;
+    if (state.editPlan) return false;
+    const active = document.activeElement;
+    if (active && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)) return false;
+    if (document.querySelector('.sheet-mask:not([hidden])')) return false;
+    return true;
+  }
+  async function autoRefresh() {
+    if (!canAutoRefresh()) return;
+    const y = window.scrollY;
+    await render();
+    window.scrollTo(0, y);
+  }
+  function startAutoRefresh() {
+    if (autoRefreshTimer) return;
+    autoRefreshTimer = setInterval(() => { autoRefresh().catch(() => {}); }, 60000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') autoRefresh().catch(() => {});
+    });
+  }
+
   async function boot() {
     if (!cloud) {
       app.innerHTML = '<section class="auth-shell"><div class="auth-card"><h1>暂时无法打开</h1><p class="auth-sub">云服务连接组件没有加载成功。</p><button class="btn btn-primary" data-act="reload">重新加载</button></div></section>';
@@ -224,6 +252,7 @@
       else if (!state.profile && !state.systemAdmin) state.view = 'unregistered';
       else state.view = state.systemAdmin && !state.profile ? 'invites' : 'dashboard';
       await render();
+      startAutoRefresh();
     } catch (error) {
       console.error('[campus boot]', error);
       state.view = 'login';
