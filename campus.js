@@ -678,9 +678,10 @@
       return `<tr><th class="matrix-name">${esc(p.name)}</th>${cells}</tr>`;
     }).join('');
     const exportRows = [['姓名', ...items.map((it) => it.title)], ...people.map((p) => [p.name, ...p.marks.map((m) => (m ? '√' : ''))])];
-    state.matrixExport = { rows: exportRows, day: ctx.day, title };
+    const textRows = [items.map((it) => it.title).join('\t'), ...people.map((p) => [p.name, ...p.marks.map((m) => (m ? '√' : ''))].join('\t'))];
+    state.matrixExport = { rows: exportRows, text: '姓名\t' + textRows.join('\n'), day: ctx.day, title };
     if (!items.length) return `<section class="card"><div class="card-head"><h2>${esc(title)}</h2></div><div class="empty">今天没有需要打卡的任务。</div></section>`;
-    return `<section class="card"><div class="card-head"><h2>${esc(title)}</h2><span class="pill pill-muted">${items.length} 项 · ${people.length} 人</span><button class="btn btn-sm" data-act="export-matrix">导出名单</button></div><div class="table-wrap matrix-wrap"><table class="table matrix-table"><thead><tr><th class="matrix-name">姓名</th>${head}</tr></thead><tbody>${body || '<tr><td colspan="' + (items.length + 1) + '"><div class="empty">这里还没有学生。</div></td></tr>'}</tbody></table></div></section>`;
+    return `<section class="card"><div class="card-head"><h2>${esc(title)}</h2><span class="pill pill-muted">${items.length} 项 · ${people.length} 人</span><button class="btn btn-sm btn-primary" data-act="copy-matrix">复制文本</button><button class="btn btn-sm" data-act="export-matrix">导出文件</button></div><div class="table-wrap matrix-wrap"><table class="table matrix-table"><thead><tr><th class="matrix-name">姓名</th>${head}</tr></thead><tbody>${body || '<tr><td colspan="' + (items.length + 1) + '"><div class="empty">这里还没有学生。</div></td></tr>'}</tbody></table></div>${state.matrixText ? `<div class="notice" style="margin-top:10px"><div class="card-head" style="margin-bottom:6px"><strong>复制下面的文本</strong><button class="btn btn-sm" data-act="close-matrix-text">关闭</button></div><textarea class="textarea" readonly rows="${Math.min(12, people.length + 1)}" data-matrix-text>${esc(state.matrixText)}</textarea></div>` : ''}</section>`;
   }
 
   async function renderDashboard() {
@@ -1569,7 +1570,7 @@
         if (state.session) await resolveIdentity(); await render();
       } else if (action === 'navigate') {
         if (state.view === 'reports' && button.dataset.view !== 'reports') state.studentFilter = '';
-        state.view = button.dataset.view; state.error = ''; state.editPlan = null; state.planClassId = ''; state.checkinItemId = null; await render();
+        state.view = button.dataset.view; state.error = ''; state.editPlan = null; state.planClassId = ''; state.checkinItemId = null; state.matrixText = ''; await render();
       } else if (action === 'choose-team') {
         if (!(await switchTeam(button.dataset.team))) throw new Error('团队不存在或已不可访问');
         state.view = 'dashboard'; await render();
@@ -1685,6 +1686,23 @@
         const name = (data.title || '完成情况') + '-' + String(data.day || today()).replace(/-/g, '') + '.csv';
         downloadCsv(name, data.rows);
         notify(`已导出 ${data.rows.length - 1} 人的完成情况`);
+      } else if (action === 'copy-matrix') {
+        const data = state.matrixExport;
+        if (!data || !data.text) throw new Error('还没有可复制的内容');
+        try {
+          if (!navigator.clipboard || !window.isSecureContext) throw new Error('clipboard_unavailable');
+          await navigator.clipboard.writeText(data.text);
+          notify('已复制，直接粘贴到微信或 Excel', 5000);
+        } catch (_) {
+          state.matrixText = data.text;
+          await render();
+          const box = document.querySelector('[data-matrix-text]');
+          if (box) { box.focus(); box.select(); }
+          notify('已展开文本，长按选择复制', 6000);
+        }
+      } else if (action === 'close-matrix-text') {
+        state.matrixText = '';
+        await render();
       }
       else if (action === 'apply-report') { const a = document.querySelector('[data-act="report-start"]'), b = document.querySelector('[data-act="report-end"]'), c = document.querySelector('[data-act="report-class"]'); state.reportStart = a && a.value || today(); state.reportEnd = b && b.value || today(); state.reportClass = c && c.value || ''; await render(); }
       else if (action === 'reset-report-range') { state.reportStart = today(); state.reportEnd = today(); await render(); }
