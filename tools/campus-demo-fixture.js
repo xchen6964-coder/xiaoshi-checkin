@@ -10,7 +10,7 @@
   window.__demoAccountCalls = [];
   data.campus_profiles.push({ id: 'p-leader', auth_uid: 'auth-leader', display_name: '陈老师', account_type: 'team_leader', active: true });
   data.campus_team_members.push({ id: 'm-leader', team_id: 't-1', profile_id: 'p-leader', role: 'team_leader', active: true });
-  data.campus_profiles.forEach(p => { p.display_name = ({ 'p-t1': '林老师', 'p-s1': '张三', 'p-s2': '李思远' })[p.id] || p.display_name; });
+  data.campus_profiles.forEach(p => { p.display_name = ({ 'p-t1': '林老师', 'p-s1': '张三', 'p-s2': '李思远' })[p.id] || p.display_name; p.login_name = ({ 'p-t1': 'linls', 'p-s1': 'zs001', 'p-s2': 'lsy001', 'p-leader': 'chenls' })[p.id] || p.login_name || ''; });
   data.campus_teams.forEach((t, i) => { t.name = ['海棠校园一队', '海棠校园二队'][i] || t.name; t.team_code = String(i + 1).padStart(3, '0'); });
   data.campus_task_plans[0].title = '每日阅读'; data.campus_task_items[0].title = '阅读 20 分钟';
   data.campus_invite_codes.push(

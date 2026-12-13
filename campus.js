@@ -630,7 +630,7 @@
     const rows = draft.map((r, i) => `<tr><td data-label="姓名">${esc(r.name)}</td><td data-label="账号" class="code">${esc(r.login)}</td>${teamCell(r, i)}<td data-label="状态">${badge(r)}</td><td data-label="说明">${esc(r.note || '')}</td><td data-label="操作">${r.status !== 'done' ? `<button class="btn btn-sm btn-danger" data-act="accounts-remove" data-idx="${i}" ${state.accountsBusy ? 'disabled' : ''} aria-label="移除${esc(r.name)}的预览">移除</button>` : ''}</td></tr>`).join('');
     const emptySpan = needsTeam ? 6 : 5;
     const rule = role === 'student'
-      ? ''
+      ? '账号 = 姓名首字母 + 建号顺序三位数（第 7 个账号是 zs007）。'
       : role === 'teacher'
         ? '教师需逐行选择团队，建号当天可用。'
         : '负责人只能建在「目前没有负责人」的团队上，按现有规则次日 00:00 生效。';
@@ -1512,12 +1512,18 @@
           const pickable = teams.filter((t) => !t.hidden && (role !== 'team_leader' || !t.current_leader_count));
           if (needsTeam && !pickable.length) throw new Error(role === 'team_leader' ? '没有可选团队：现有团队都已有负责人' : '没有可选团队，请先新建校园团队');
           state.accountsInput = names.join('\n');
-          const used = new Map();
+          // 序号按“建号先后顺序”全局递增：先查现有账号里最大的三位数，再往后接力，不按姓氏分组重头数。
+          const existing = await readAll(() => cloud.database.from('campus_profiles').select('login_name').order('login_name'));
+          let globalSeq = 0;
+          for (const row of existing) {
+            const m = /^[a-z]{1,17}(\d{3})$/.exec(String(row.login_name || '').toLowerCase());
+            if (m) globalSeq = Math.max(globalSeq, Number(m[1]));
+          }
           const draft = [];
           for (const name of names) {
             const prefix = accountPrefix(name);
             if (!prefix || prefix.length > 17) throw new Error('无法生成姓名首字母账号：' + name);
-            let seq = (used.get(prefix) || 0) + 1;
+            let seq = globalSeq + 1;
             let login = seq <= 999 ? prefix + pad3(seq) : '';
             let available = false;
             while (seq <= 999) {
@@ -1525,12 +1531,12 @@
               if (res && res.available) { available = true; break; }
               seq += 1; login = seq <= 999 ? prefix + pad3(seq) : '';
             }
-            used.set(prefix, seq);
+            globalSeq = seq;
             draft.push({
               name, login, role,
               teamId: needsTeam ? pickable[0].id : '',
               status: available ? 'ok' : 'taken',
-              note: available ? '' : '该姓名首字母的 001–999 已用完'
+              note: available ? '' : '账号序号 001–999 已用完'
             });
           }
           if (state.session !== sessionAtStart) return;
