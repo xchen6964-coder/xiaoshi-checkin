@@ -306,7 +306,7 @@
   }
   function mobileNavItems() {
     const role = state.profile && state.profile.account_type;
-    if (role === 'student') return [['dashboard', '团队动态'], ['photos', '打卡'], ['join', '加入班级']];
+    if (role === 'student') return [['dashboard', '团队动态'], ['photos', '打卡'], ['join', '班级动态']];
     if (role === 'teacher') return [['classes', '班级打卡'], ['tasks', '任务管理'], ['teams', '校园团队'], ['reports', '统计']];
     return navItems();
   }
@@ -701,7 +701,7 @@
   }
 
   function renderCompletionMatrix(ctx, opts = {}) {
-    const { items, people } = completionRows(ctx, opts);
+    const { items, people } = opts.data || completionRows(ctx, opts);
     const title = opts.title || '全员完成情况';
     const head = items.map((it) => `<th class="matrix-col">${esc(it.title)}</th>`).join('');
     const body = people.map((p) => {
@@ -731,13 +731,16 @@
     const progress = await currentExpected(ctx);
     const students = (ctx.rosterStudents && ctx.rosterStudents.length) ? ctx.rosterStudents : ctx.members.filter((m) => m.role === 'student');
     if (role === 'student') {
-      const myChecks = ctx.checkins.filter((c) => c.profile_id === state.profile.id && c.checkin_date === ctx.day);
-      return `${pageHead(ctx.team.name, `${ctx.day}`, `<button class="btn" data-act="navigate" data-view="join">班级动态</button>`)}${statsCards([{ value: students.length, label: '团队学员人数' }, { value: `${progress.done} / ${progress.expected}`, label: '今日任务' }, { value: pct(progress.done, progress.expected), label: '团队完成率' }, { value: students.length - new Set(myChecks.map((c) => c.profile_id)).size, label: '今日未完成人数' }])}${renderCompletionMatrix(ctx)}`;
+      // 「今日未完成人数」按人算：当天任务没全部完成的人数，而不是「没打卡的人数」。
+      const data = completionRows(ctx);
+      const need = data.items.length;
+      const incomplete = data.people.filter((p) => p.doneCount < need).length;
+      return `${pageHead(ctx.team.name, `${ctx.day}`, `<button class="btn" data-act="navigate" data-view="join">班级动态</button>`)}${statsCards([{ value: data.people.length, label: '团队学员人数' }, { value: `${progress.done} / ${progress.expected}`, label: '今日任务' }, { value: pct(progress.done, progress.expected), label: '团队完成率' }, { value: incomplete, label: '今日未完成人数' }])}${renderCompletionMatrix(ctx, { data })}`;
     }
     const roleLabel = role === 'teacher' ? '老师' : '校园团队负责人';
     const planRows = progress.rows.map((r) => `<tr><td><strong>${esc(r.plan.title)}</strong><div class="subtle">${(r.items || []).length} 项子打卡</div></td><td>${esc(planScopeName(r.plan, ctx))}</td><td>${r.expected}</td><td>${r.done}</td><td>${r.missing}</td><td>${progressBar(r.done, r.expected)}</td><td><button class="btn btn-sm" data-act="navigate" data-view="reports">查看统计</button></td></tr>`).join('');
     const missingRows = await missingToday(ctx, 6);
-    return `${pageHead(ctx.team.name, `${ctx.day}`, `<button class="btn" data-act="export-missing">导出未打卡名单</button><button class="btn btn-primary" data-act="navigate" data-view="tasks">布置任务</button>`)}${statsCards([{ value: students.length, label: '团队学生' }, { value: `${progress.done} / ${progress.expected}`, label: '今日完成项' }, { value: pct(progress.done, progress.expected), label: '完成率' }, { value: progress.rows.reduce((n, r) => n + r.missing, 0), label: '待完成项' }])}<section class="card"><div class="card-head"><h2>各模块任务进度</h2><div class="filters"><label class="subtle" for="dashboard-date">统计日期</label><input class="input" id="dashboard-date" type="date" value="${esc(ctx.day)}" data-act="filter-date"></div></div><div class="table-wrap"><table class="table"><thead><tr><th>任务模块</th><th>布置范围</th><th>应完成</th><th>已完成</th><th>待完成</th><th>完成率</th><th>操作</th></tr></thead><tbody>${planRows || '<tr><td colspan="7"><div class="empty">目前没有生效中的任务。可从“布置任务”创建。</div></td></tr>'}</tbody></table></div></section><div class="grid-2" style="margin-top:12px"><section class="card"><div class="card-head"><h2>未打卡成员</h2><button class="btn btn-sm" data-act="export-missing">导出 CSV</button></div>${missingRows}</section><section class="card"><div class="card-head"><h2>团队代号</h2><button class="btn btn-sm" data-act="copy" data-copy="${esc(ctx.team.team_code)}">复制</button></div><div class="code">${esc(ctx.team.team_code)}</div></section></div>${role === 'team_leader' ? renderMemberDirectory(ctx) : ''}`;
+    return `${pageHead(ctx.team.name, `${ctx.day}`, `<button class="btn" data-act="export-missing">导出未打卡名单</button><button class="btn btn-primary" data-act="navigate" data-view="tasks">布置任务</button>`)}${statsCards([{ value: students.length, label: '团队学生' }, { value: `${progress.done} / ${progress.expected}`, label: '今日完成项' }, { value: pct(progress.done, progress.expected), label: '完成率' }, { value: progress.rows.reduce((n, r) => n + r.missing, 0), label: '待完成项' }])}<section class="card"><div class="card-head"><h2>各模块任务进度</h2><div class="filters"><label class="subtle" for="dashboard-date">统计日期</label><input class="input" id="dashboard-date" type="date" value="${esc(ctx.day)}" data-act="filter-date"></div></div><div class="table-wrap"><table class="table"><thead><tr><th>任务模块</th><th>布置范围</th><th>应完成</th><th>已完成</th><th>待完成</th><th>完成率</th><th>操作</th></tr></thead><tbody>${planRows || '<tr><td colspan="7"><div class="empty">目前没有生效中的任务。可从“布置任务”创建。</div></td></tr>'}</tbody></table></div></section>${renderCompletionMatrix(ctx, { title: '全员完成情况', data: completionRows(ctx) })}<div class="grid-2" style="margin-top:12px"><section class="card"><div class="card-head"><h2>未打卡成员</h2><button class="btn btn-sm" data-act="export-missing">导出 CSV</button></div>${missingRows}</section><section class="card"><div class="card-head"><h2>团队代号</h2><button class="btn btn-sm" data-act="copy" data-copy="${esc(ctx.team.team_code)}">复制</button></div><div class="code">${esc(ctx.team.team_code)}</div></section></div>${role === 'team_leader' ? renderMemberDirectory(ctx) : ''}`;
   }
   async function missingToday(ctx, limit) {
     const weekday = isoWeekday(ctx.day), missing = [];
