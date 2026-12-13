@@ -678,8 +678,13 @@
       return `<tr><th class="matrix-name">${esc(p.name)}</th>${cells}</tr>`;
     }).join('');
     const exportRows = [['姓名', ...items.map((it) => it.title)], ...people.map((p) => [p.name, ...p.marks.map((m) => (m ? '√' : ''))])];
-    const textRows = [items.map((it) => it.title).join('\t'), ...people.map((p) => [p.name, ...p.marks.map((m) => (m ? '√' : ''))].join('\t'))];
-    state.matrixExport = { rows: exportRows, text: '姓名\t' + textRows.join('\n'), day: ctx.day, title };
+    // 纯文本优先给微信看：任务编号一行一个，下面每人一行「姓名 + 完成的勾」。
+    const CIRCLED = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳';
+    const dispWidth = (t) => [...String(t)].reduce((n, ch) => n + (ch.codePointAt(0) > 255 ? 2 : 1), 0);
+    const nameWidth = Math.max(2, ...people.map((p) => dispWidth(p.name)));
+    const headLines = items.map((it, i) => (CIRCLED[i] || '(' + (i + 1) + ')') + it.title);
+    const bodyLines = people.map((p) => p.name + ' '.repeat(Math.max(0, nameWidth - dispWidth(p.name))) + ' ' + p.marks.map((m) => (m ? '✔️' : '')).join(''));
+    state.matrixExport = { rows: exportRows, text: [...headLines, ...bodyLines].join('\n'), day: ctx.day, title };
     if (!items.length) return `<section class="card"><div class="card-head"><h2>${esc(title)}</h2></div><div class="empty">今天没有需要打卡的任务。</div></section>`;
     return `<section class="card"><div class="card-head"><h2>${esc(title)}</h2><span class="pill pill-muted">${items.length} 项 · ${people.length} 人</span><button class="btn btn-sm btn-primary" data-act="copy-matrix">复制文本</button><button class="btn btn-sm" data-act="export-matrix">导出文件</button></div><div class="table-wrap matrix-wrap"><table class="table matrix-table"><thead><tr><th class="matrix-name">姓名</th>${head}</tr></thead><tbody>${body || '<tr><td colspan="' + (items.length + 1) + '"><div class="empty">这里还没有学生。</div></td></tr>'}</tbody></table></div>${state.matrixText ? `<div class="notice" style="margin-top:10px"><div class="card-head" style="margin-bottom:6px"><strong>复制下面的文本</strong><button class="btn btn-sm" data-act="close-matrix-text">关闭</button></div><textarea class="textarea" readonly rows="${Math.min(12, people.length + 1)}" data-matrix-text>${esc(state.matrixText)}</textarea></div>` : ''}</section>`;
   }
