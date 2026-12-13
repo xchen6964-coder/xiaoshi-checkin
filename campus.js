@@ -271,7 +271,7 @@
   function navItems() {
     if (state.systemAdmin) return [['invites', '邀请码管理'], ['teams', '校园团队'], ['accounts', '批量建号'], ['directory', '账号管理'], ['reports', '打卡统计']];
     const role = state.profile && state.profile.account_type;
-    if (role === 'student') return [['dashboard', '团队动态'], ['join', '加入班级'], ['photos', '打卡']];
+    if (role === 'student') return [['dashboard', '团队动态'], ['photos', '打卡'], ['join', '班级动态']];
     if (role === 'teacher') return [['dashboard', '团队总览'], ['classes', '班级打卡'], ['tasks', '任务管理'], ['teams', '我的团队'], ['reports', '统计导出']];
     return [['dashboard', '团队打卡'], ['tasks', '布置任务'], ['teams', '团队设置'], ['reports', '统计导出']];
   }
@@ -647,29 +647,40 @@
     return `<section class="card"><div class="card-head"><h2>今日打卡任务</h2><span class="pill pill-muted">${myItems.length} 项</span></div>${myItems.length ? cards : '<div class="empty">今天没有需要打卡的任务。</div>'}</section>`;
   }
 
-  // 团队动态的全员完成情况：列出当天所有子任务，√ 表示已完成。
-  function renderCompletionMatrix(ctx) {
-    const plans = (ctx.boardPlans || []).filter((p) => p.state === 'active' && p.starts_on <= ctx.day);
+  // 团队/班级的全员完成情况：列出当天所有子任务，√ 表示已完成；按完成数、完成时间排序。
+  function completionRows(ctx, opts) {
+    const plans = (opts && opts.plans) || (ctx.boardPlans || []).filter((p) => p.state === 'active' && p.starts_on <= ctx.day);
     const items = plans.flatMap((p) => (ctx.boardItemsByPlan[p.id] || []))
       .filter((it) => (it.weekdays || []).includes(isoWeekday(ctx.day)));
-    const roster = (ctx.rosterStudents && ctx.rosterStudents.length)
+    const roster = (opts && opts.people) || ((ctx.rosterStudents && ctx.rosterStudents.length)
       ? ctx.rosterStudents
-      : ctx.members.filter((m) => m.role === 'student');
+      : ctx.members.filter((m) => m.role === 'student'));
     const seen = new Set();
-    const people = roster.filter((m) => { if (seen.has(m.profile_id)) return false; seen.add(m.profile_id); return true; })
-      .map((m) => ({ id: m.profile_id, name: (ctx.profileById[m.profile_id] && ctx.profileById[m.profile_id].display_name) || m.display_name || '学生' }))
-      .sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN'));
-    if (!items.length) return `<section class="card"><div class="card-head"><h2>全员完成情况</h2></div><div class="empty">今天没有需要打卡的任务。</div></section>`;
+    const people = roster.filter((m) => { if (seen.has(m.profile_id || m.id)) return false; seen.add(m.profile_id || m.id); return true; })
+      .map((m) => {
+        const id = m.profile_id || m.id;
+        const name = (ctx.profileById && ctx.profileById[id] && ctx.profileById[id].display_name) || m.display_name || m.name || '学生';
+        const marks = items.map((it) => ctx.checkinByKey[`${it.id}:${id}:${ctx.day}`] || null);
+        const doneCount = marks.filter(Boolean).length;
+        const times = marks.filter(Boolean).map((c) => Date.parse(c.submitted_at || 0)).filter((n) => Number.isFinite(n));
+        return { id, name, marks, doneCount, earliest: times.length ? Math.min(...times) : Infinity };
+      });
+    people.sort((a, b) => b.doneCount - a.doneCount || a.earliest - b.earliest || a.name.localeCompare(b.name, 'zh-Hans-CN'));
+    return { items, people };
+  }
+
+  function renderCompletionMatrix(ctx, opts = {}) {
+    const { items, people } = completionRows(ctx, opts);
+    const title = opts.title || '全员完成情况';
     const head = items.map((it) => `<th class="matrix-col">${esc(it.title)}</th>`).join('');
     const body = people.map((p) => {
-      const cells = items.map((it) => {
-        const done = ctx.checkinByKey[`${it.id}:${p.id}:${ctx.day}`];
-        return `<td class="matrix-cell">${done ? '<span class="matrix-done" title="已完成">√</span>' : '<span class="matrix-miss">·</span>'}</td>`;
-      }).join('');
-      const doneCount = items.filter((it) => ctx.checkinByKey[`${it.id}:${p.id}:${ctx.day}`]).length;
-      return `<tr><th class="matrix-name">${esc(p.name)}</th>${cells}<td class="matrix-cell matrix-total">${doneCount}/${items.length}</td></tr>`;
+      const cells = p.marks.map((m) => `<td class="matrix-cell">${m ? '<span class="matrix-done" aria-label="已完成">√</span>' : '<span class="matrix-miss" aria-label="未完成">·</span>'}</td>`).join('');
+      return `<tr><th class="matrix-name">${esc(p.name)}</th>${cells}</tr>`;
     }).join('');
-    return `<section class="card"><div class="card-head"><h2>全员完成情况</h2><span class="pill pill-muted">${items.length} 项 · ${people.length} 人</span></div><div class="table-wrap matrix-wrap"><table class="table matrix-table"><thead><tr><th class="matrix-name">姓名</th>${head}<th class="matrix-col">完成</th></tr></thead><tbody>${body || '<tr><td colspan="' + (items.length + 2) + '"><div class="empty">团队里还没有学生。</div></td></tr>'}</tbody></table></div><p class="help">√ 表示当天该项已完成；点「·」的位置不跳转，只做查看。</p></section>`;
+    const exportRows = [['姓名', ...items.map((it) => it.title)], ...people.map((p) => [p.name, ...p.marks.map((m) => (m ? '√' : ''))])];
+    state.matrixExport = { rows: exportRows, day: ctx.day, title };
+    if (!items.length) return `<section class="card"><div class="card-head"><h2>${esc(title)}</h2></div><div class="empty">今天没有需要打卡的任务。</div></section>`;
+    return `<section class="card"><div class="card-head"><h2>${esc(title)}</h2><span class="pill pill-muted">${items.length} 项 · ${people.length} 人</span><button class="btn btn-sm" data-act="export-matrix">导出名单</button></div><div class="table-wrap matrix-wrap"><table class="table matrix-table"><thead><tr><th class="matrix-name">姓名</th>${head}</tr></thead><tbody>${body || '<tr><td colspan="' + (items.length + 1) + '"><div class="empty">这里还没有学生。</div></td></tr>'}</tbody></table></div></section>`;
   }
 
   async function renderDashboard() {
@@ -684,7 +695,7 @@
     const students = (ctx.rosterStudents && ctx.rosterStudents.length) ? ctx.rosterStudents : ctx.members.filter((m) => m.role === 'student');
     if (role === 'student') {
       const myChecks = ctx.checkins.filter((c) => c.profile_id === state.profile.id && c.checkin_date === ctx.day);
-      return `${pageHead(ctx.team.name, `${ctx.day}`, `<button class="btn" data-act="navigate" data-view="join">加入班级</button>`)}${statsCards([{ value: students.length, label: '团队学员人数' }, { value: `${progress.done} / ${progress.expected}`, label: '今日任务' }, { value: pct(progress.done, progress.expected), label: '团队完成率' }, { value: students.length - new Set(myChecks.map((c) => c.profile_id)).size, label: '今日未完成人数' }])}${renderCompletionMatrix(ctx)}<div class="grid-2" style="margin-top:12px">${renderMemberDirectory(ctx)}<section class="card"><div class="card-head"><h2>最近打卡</h2></div>${renderRecentCheckins(ctx, 5, '还没有人打卡')}</section></div>`;
+      return `${pageHead(ctx.team.name, `${ctx.day}`, `<button class="btn" data-act="navigate" data-view="join">班级动态</button>`)}${statsCards([{ value: students.length, label: '团队学员人数' }, { value: `${progress.done} / ${progress.expected}`, label: '今日任务' }, { value: pct(progress.done, progress.expected), label: '团队完成率' }, { value: students.length - new Set(myChecks.map((c) => c.profile_id)).size, label: '今日未完成人数' }])}${renderCompletionMatrix(ctx)}`;
     }
     const roleLabel = role === 'teacher' ? '老师' : '校园团队负责人';
     const planRows = progress.rows.map((r) => `<tr><td><strong>${esc(r.plan.title)}</strong><div class="subtle">${(r.items || []).length} 项子打卡</div></td><td>${esc(planScopeName(r.plan, ctx))}</td><td>${r.expected}</td><td>${r.done}</td><td>${r.missing}</td><td>${progressBar(r.done, r.expected)}</td><td><button class="btn btn-sm" data-act="navigate" data-view="reports">查看统计</button></td></tr>`).join('');
@@ -725,13 +736,26 @@
     const role = state.profile && state.profile.account_type;
     if (role !== 'student') return `${pageHead('我的校园团队', '')}<div class="card"><div class="empty">${role === 'teacher' ? '如需加入更多团队，请联系管理员获取该团队的教师邀请码。' : '当前账号不需要通过团队代号加入。'}${role === 'teacher' ? `<form data-form="join-teacher" style="margin:14px auto;max-width:440px"><input class="input" name="invite_code" required placeholder="输入教师邀请码"><button class="btn btn-primary" type="submit" data-act="form-submit">加入团队</button></form>` : ''}</div></div>`;
     const active = state.team ? '已加入 ' + state.team.name : '尚未加入校园团队';
-    if (state.team) {
+    if (!state.team) {
+      const teamResult = state.searchTeam ? `<div class="member-row"><span><strong>${esc(state.searchTeam.team_name)}</strong><small class="subtle">代号 ${esc(state.searchTeam.team_code)}</small></span><button class="btn btn-sm btn-primary" data-act="join-team" data-code="${esc(state.searchTeam.team_code)}">加入团队</button></div>` : '';
       const classResult = state.searchClass ? `<div class="member-row"><span><strong>${esc(state.searchClass.class_name)}</strong><small class="subtle">班级代号 ${esc(state.searchClass.class_code)}</small></span><button class="btn btn-sm btn-primary" data-act="join-class" data-code="${esc(state.searchClass.class_code)}">加入班级</button></div>` : '';
-      return `${pageHead('加入班级', active)}<section class="card"><div class="card-head"><h2>按班级代号搜索</h2></div><form data-form="search-class" class="btn-row"><input class="input" name="code" required maxlength="32" placeholder="输入班级代号"><button class="btn btn-primary" type="submit" data-act="form-submit">搜索</button></form>${classResult}</section>`;
+      return `${pageHead('班级动态', active)}<div class="grid-2"><section class="card"><div class="card-head"><h2>搜索校园团队代号</h2></div><form data-form="search-team" class="btn-row"><input class="input" name="code" required maxlength="32" placeholder="输入3位团队代号"><button class="btn btn-primary" type="submit" data-act="form-submit">搜索</button></form>${teamResult}</section><section class="card"><div class="card-head"><h2>按班级代号搜索</h2></div><form data-form="search-class" class="btn-row"><input class="input" name="code" required maxlength="32" placeholder="输入班级代号"><button class="btn btn-primary" type="submit" data-act="form-submit">搜索</button></form>${classResult}</section></div>`;
     }
-    const teamResult = state.searchTeam ? `<div class="member-row"><span><strong>${esc(state.searchTeam.team_name)}</strong><small class="subtle">代号 ${esc(state.searchTeam.team_code)}</small></span><button class="btn btn-sm btn-primary" data-act="join-team" data-code="${esc(state.searchTeam.team_code)}">加入团队</button></div>` : '';
-    const classResult = state.searchClass ? `<div class="member-row"><span><strong>${esc(state.searchClass.class_name)}</strong><small class="subtle">班级代号 ${esc(state.searchClass.class_code)}</small></span><button class="btn btn-sm btn-primary" data-act="join-class" data-code="${esc(state.searchClass.class_code)}">加入班级</button></div>` : '';
-    return `${pageHead('加入班级和校园团队', active)}<div class="grid-2"><section class="card"><div class="card-head"><h2>搜索校园团队代号</h2></div><form data-form="search-team" class="btn-row"><input class="input" name="code" required maxlength="32" placeholder="输入3位团队代号"><button class="btn btn-primary" type="submit" data-act="form-submit">搜索</button></form>${teamResult}</section><section class="card"><div class="card-head"><h2>按班级代号搜索</h2></div><form data-form="search-class" class="btn-row"><input class="input" name="code" required maxlength="32" placeholder="输入班级代号"><button class="btn btn-primary" type="submit" data-act="form-submit">搜索</button></form>${classResult}</section></div>`;
+    const ctx = await teamContext();
+    const mine = (ctx.classMembers || []).filter((m) => m.profile_id === state.profile.id && m.active !== false);
+    if (!mine.length) {
+      const classResult = state.searchClass ? `<div class="member-row"><span><strong>${esc(state.searchClass.class_name)}</strong><small class="subtle">班级代号 ${esc(state.searchClass.class_code)}</small></span><button class="btn btn-sm btn-primary" data-act="join-class" data-code="${esc(state.searchClass.class_code)}">加入班级</button></div>` : '';
+      return `${pageHead('班级动态', active)}<section class="card"><div class="card-head"><h2>按班级代号搜索</h2></div><form data-form="search-class" class="btn-row"><input class="input" name="code" required maxlength="32" placeholder="输入班级代号"><button class="btn btn-primary" type="submit" data-act="form-submit">搜索</button></form>${classResult}</section>`;
+    }
+    const classId = mine[0].class_id;
+    const klass = ctx.classById[classId];
+    const peers = (ctx.classMembers || []).filter((m) => m.class_id === classId && m.active !== false);
+    const plans = (ctx.boardPlans || []).filter((p) => p.state === 'active' && p.starts_on <= ctx.day
+      && (p.scope === 'team' || (p.scope === 'class' && p.class_id === classId)));
+    const data = completionRows(ctx, { plans, people: peers });
+    const total = data.items.length * data.people.length;
+    const done = data.people.reduce((n, p) => n + p.doneCount, 0);
+    return `${pageHead(klass ? klass.name : '班级动态', `${ctx.team.name} · ${ctx.day}`, `<button class="btn" data-act="navigate" data-view="dashboard">团队动态</button>`)}${statsCards([{ value: data.people.length, label: '班级人数' }, { value: `${done} / ${total}`, label: '今日任务' }, { value: pct(done, total), label: '班级完成率' }, { value: data.people.filter((p) => p.doneCount < data.items.length).length, label: '今日未完成人数' }])}${renderCompletionMatrix(ctx, { plans, people: peers, title: (klass ? klass.name : '班级') + ' · 全员完成情况' })}`;
   }
   async function renderPhotos() {
     if (!state.team) return selectTeamBanner('团队图片', '查看团队成员公开的图片打卡');
@@ -1655,6 +1679,13 @@
         if (had) notify('已取消，未写入任何授权');
       } else if (action === 'export-report') await exportReport(state.reportClass || '');
       else if (action === 'export-missing') await exportMissing();
+      else if (action === 'export-matrix') {
+        const data = state.matrixExport;
+        if (!data || !data.rows || data.rows.length < 2) throw new Error('还没有可导出的完成情况');
+        const name = (data.title || '完成情况') + '-' + String(data.day || today()).replace(/-/g, '') + '.csv';
+        downloadCsv(name, data.rows);
+        notify(`已导出 ${data.rows.length - 1} 人的完成情况`);
+      }
       else if (action === 'apply-report') { const a = document.querySelector('[data-act="report-start"]'), b = document.querySelector('[data-act="report-end"]'), c = document.querySelector('[data-act="report-class"]'); state.reportStart = a && a.value || today(); state.reportEnd = b && b.value || today(); state.reportClass = c && c.value || ''; await render(); }
       else if (action === 'reset-report-range') { state.reportStart = today(); state.reportEnd = today(); await render(); }
       else if (action === 'open-checkin') { state.checkinItemId = button.dataset.item; state.checkinDate = button.dataset.date || today(); state.pendingPhotos = []; state.view = 'submit-photo'; await render(); }
